@@ -137,6 +137,14 @@ something if your class **writes** them:
   the other `ModProjectile` methods, to `ModNPC`'s and to `ModItem`'s
   `GetAlpha`.
 
+The AI hook of `ModProjectile` follows the same rule: a mod projectile only
+enters JS for its AI when its class writes `OnSpawn`, `PreAI`, `AI`, `PostAI`
+or a grappling method, or when `SetDefaults` leaves it with an `AIType` or the
+hook `aiStyle`. Shots driven from a `ModSystem` (no AI of their own) cost
+nothing per update. The `GlobalProjectile` AI hook only enters JS for the
+types some Global with `PreAI`/`AI`/`PostAI` applies to, decided at
+`SetDefaults`.
+
 So writing an `AI(npc)` in your `ModNPC` only costs for **your** NPCs. If what
 you want to do involves your own content, use the class instead of a direct
 hook: it comes filtered already. The [class reference](../referencia/classes.md)

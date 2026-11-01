@@ -129,6 +129,7 @@ class ModProjectile {
                     m.SetDefaults(proj);
                     m.PostSetDefaults(proj);
                 });
+                ProjectileLoader.WantAI(m, proj, type);
             },
             setStaticDefaults(t) {
                 // O molde do tModLoader: um projétil com o SetDefaults do mod,

@@ -19,6 +19,12 @@ class ProjectileLoader {
         return Entities.InstanceOf(proj, 'ModProjectile', ProjectileLoader.ByType);
     }
 
+    // Depois do SetDefaults do mod: o AIType (a IA de outro tipo) e o gancho
+    // (aiStyle 7) também precisam do hook da IA, mesmo sem nenhum método.
+    static WantAI(m, p, type) {
+        if ((m.AIType | 0) > 0 || p.aiStyle === ProjAIStyleID.Hook) bl.hookMarks.set('proj.AI', type);
+    }
+
     static DefersTileCollisionKill(p) {
         const moving = p.__projectileMovement;
         return !!(p.tileCollide && moving && moving.hasCollision && !moving.reported && ProjectileLoader.#Collided(p, moving));
@@ -39,7 +45,14 @@ class ProjectileLoader {
 
         if (has('SendExtraAI') || has('ReceiveExtraAI')) ModNet.InstallEntity(27);
 
-        // Sempre: o AIType e o OnSpawn podem vir de qualquer projétil.
+        // A IA só entra no JS para os tipos marcados: os que escrevem um dos
+        // métodos abaixo, e os que no SetDefaults ficam com AIType ou com o
+        // aiStyle de gancho (ProjectileLoader.WantAI). Um projétil de mod sem
+        // nada disso roda a IA do jogo direto, sem travessia: antes cada um
+        // entrava no JS em toda atualização, até os tiros sem IA própria.
+        if (['OnSpawn', 'PreAI', 'AI', 'PostAI', 'GrappleRange', 'NumGrappleHooks', 'GrappleRetreatSpeed'].some(has)) {
+            bl.hookMarks.set('proj.AI', type);
+        }
         Hooks.Once('proj.AI', () => {
             Pr['void AI()'].hook((original, p) => {
                 const m = of(p);
@@ -61,7 +74,7 @@ class ProjectileLoader {
                 }
 
                 if (plan.PostAI) try { m.PostAI(p); } catch (e) { Safe.Report(plan.PostAI, e); }
-            }, self);
+            }, { minType: FIRST_PROJECTILE, marks: 'proj.AI' });
         });
 
         // O jogo recalcula o dano do lacaio e da sentinela a partir do

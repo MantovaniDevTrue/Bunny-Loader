@@ -1,4 +1,19 @@
 class GlobalProjectileLoader {
+    static #aiWanted = false;
+
+    // Marca o tipo quando algum Global com PreAI/AI/PostAI se aplica a ele (o
+    // AppliesToEntity já rodou: por tipo, ou por entidade com
+    // InstancePerEntity). A marca é por tipo e não sai: se um Global se aplica
+    // só a algumas entidades do tipo, as outras entram no JS e o registro
+    // filtra lá dentro, como antes.
+    static #MarkAI(registry, p) {
+        const type = p.type;
+        if (bl.hookMarks.has('gproj.AI', type)) return;
+        if (registry.For(p, 'PreAI').length || registry.For(p, 'AI').length || registry.For(p, 'PostAI').length) {
+            bl.hookMarks.set('gproj.AI', type);
+        }
+    }
+
     static Hook(cls) {
         const Pr = Terraria.Projectile;
         const registry = globalProjectiles;
@@ -7,13 +22,17 @@ class GlobalProjectileLoader {
         if (has('NetSend') || has('NetReceive')) ModNet.InstallEntity(27);
         ProjectileLoader.HookGlobal(cls);
 
-        if (has('SetDefaults') || registry.cached) Hooks.Once('gproj.SetDefaults', () => {
+        const wantsAI = has('PreAI') || has('AI') || has('PostAI');
+        if (wantsAI) GlobalProjectileLoader.#aiWanted = true;
+
+        if (has('SetDefaults') || registry.cached || wantsAI) Hooks.Once('gproj.SetDefaults', () => {
             Pr['void SetDefaults(int Type)'].hook((original, p, type) => {
                 original(p, type);
                 if (!(p.type > 0)) return;
 
                 if (registry.cached) registry.Attach(p, true);
                 DamageClassLoader.Defaulting(p, () => registry.Each(p, 'SetDefaults', (g) => g.SetDefaults(p)));
+                if (GlobalProjectileLoader.#aiWanted) GlobalProjectileLoader.#MarkAI(registry, p);
             });
         });
 
@@ -29,14 +48,18 @@ class GlobalProjectileLoader {
                 });
         });
 
-        if (has('PreAI') || has('AI') || has('PostAI')) Hooks.Once('gproj.AI', () => {
+        // Só os tipos marcados no SetDefaults (#MarkAI) entram no JS. Antes o
+        // hook não tinha filtro: um único Global com PostAI e um
+        // AppliesToEntity estreito fazia todo projétil do jogo, até os do
+        // vanilla, atravessar para o JS em toda atualização.
+        if (wantsAI) Hooks.Once('gproj.AI', () => {
             Pr['void AI()'].hook((original, p) => {
                 if (registry.AllCall(p, 'PreAI')) {
                     original(p);
                     registry.Call(p, 'AI');
                 }
                 registry.Call(p, 'PostAI');
-            });
+            }, { minType: 1, marks: 'gproj.AI' });
         });
 
         CombatLoader.WantProjectile(cls, GlobalProjectile);

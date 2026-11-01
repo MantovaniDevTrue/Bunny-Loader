@@ -1161,7 +1161,7 @@ export class MoreEnemiesInTheBiome extends GlobalNPC {
 |---|---|---|
 | `SetDefaults(projectile)` | The projectile spawns (also on the other side of the network). | `Projectile.SetDefaults` |
 | `OnSpawn(projectile, source)` | Created by `NewProjectile`, on whoever created it. | `Projectile.NewProjectile` |
-| `PreAI`, `AI`, `PostAI(projectile)` | Every frame. | `Projectile.AI` |
+| `PreAI`, `AI`, `PostAI(projectile)` | Every frame. | `Projectile.AI`, type filter (types marked at `SetDefaults` when one of these Globals applies) |
 | `PreKill(projectile, timeLeft)` | Before death. `false` removes the projectile without the native effect and ends the flow before `OnKill`. | `Projectile.Kill` |
 | `OnKill(projectile, timeLeft)` | After the native death, when `PreKill` did not veto. | `Projectile.Kill` |
 | `CanHitNPC`, `ModifyHitNPC`, `OnHitNPC(projectile, target, hit, damageDone)` | The hit on an NPC, as in `ModProjectile` ([Hits](../mods/16-golpes.md)). | `Projectile.Damage_PVE` + `NPC.StrikeNPC` |

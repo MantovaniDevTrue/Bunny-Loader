@@ -97,7 +97,14 @@ class UndergroundBackgroundLoader {
             Main['int DrawBackground_PickUndergroundBackgroundStyle(double magmaLayer)'].hook((original, magma) => {
                 const vanilla = original(magma);
                 UndergroundBackgroundLoader.#fills.clear();
-                return Safe.Run('fundo do subsolo: escolha', () => UndergroundBackgroundLoader.#Choose(vanilla)) ?? vanilla;
+                const style = Safe.Run('fundo do subsolo: escolha', () => UndergroundBackgroundLoader.#Choose(vanilla)) ?? vanilla;
+                // Os getters dos arrays são pedidos ~90 vezes por quadro e só
+                // trocam algo com um estilo de mod no atual, no anterior ou no
+                // escolhido agora; fora disso ficam desligados (sem JS).
+                const V = UndergroundBackgroundLoader.VanillaCount;
+                bl.hookFlags.set('bg.underground.values',
+                    style >= V || Main.undergroundBackground >= V || Main.oldUndergroundBackground >= V);
+                return style;
             });
 
             Main['Texture2D[] get_backTextureValues()'].hook((original, self) => {
@@ -107,7 +114,7 @@ class UndergroundBackgroundLoader {
                     Safe.Run('fundo do subsolo', () => UndergroundBackgroundLoader.#Patch(style, LocalUserGameState.Instance.backTexture, values));
                 }
                 return values;
-            });
+            }, { flag: 'bg.underground.values' });
             Main['Texture2D[] get_oldBackTextureValues()'].hook((original, self) => {
                 const values = original(self);
                 const style = Main.oldUndergroundBackground;
@@ -115,7 +122,7 @@ class UndergroundBackgroundLoader {
                     Safe.Run('fundo do subsolo (anterior)', () => UndergroundBackgroundLoader.#Patch(style, LocalUserGameState.Instance.oldBackTexture, values));
                 }
                 return values;
-            });
+            }, { flag: 'bg.underground.values' });
         });
     }
 }
