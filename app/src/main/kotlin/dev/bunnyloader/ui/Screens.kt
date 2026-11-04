@@ -569,7 +569,7 @@ fun PacotesTab(shell: Shell, onOpen: (String) -> Unit) {
     // texto + deu certo? Uma recusa em verde de sucesso se le como sucesso.
     var aviso by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var asking by remember { mutableStateOf(false) }
-    val importing = shell.importProgress != null || shell.pendingUpdate != null
+    val importing = shell.importProgress != null || shell.pendingUpdate != null || shell.pendingSent != null
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -589,6 +589,19 @@ fun PacotesTab(shell: Shell, onOpen: (String) -> Unit) {
     shell.importProgress?.let { ImportProgressDialog(it) }
     shell.pendingUpdate?.let { pkg ->
         UpdateImportDialog(pkg.manifest, pkg.installed ?: pkg.manifest, shell::answerUpdate)
+    }
+    shell.pendingSent?.let { pkg -> SentImportDialog(pkg.manifest, pkg.installed, shell::answerSent) }
+    androidx.compose.runtime.LaunchedEffect(shell.sentResult) {
+        shell.sentResult?.let { result ->
+            aviso = result.fold(
+                onSuccess = { tr("InstalledAndEnabled", it.nameFor(UiLocalization.language)) to true },
+                onFailure = {
+                    if (it is ImportCancelled) tr("ImportCancelled") to true
+                    else tr("Failed", it.message) to false
+                },
+            )
+            shell.clearSentResult()
+        }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -1115,6 +1128,23 @@ private fun ImportProgressDialog(progress: Float) {
 }
 
 /** Um pacote de um mod que já está instalado: atualizar ou deixar como está. */
+@Composable
+private fun SentImportDialog(file: ModManifest, installed: ModManifest?, onAnswer: (Boolean) -> Unit) {
+    PixelDialog(tr("InstallSentQuestion"), onDismiss = { onAnswer(false) }) {
+        PixelText(file.nameFor(UiLocalization.language), size = Ts.Body)
+        if (installed != null) {
+            PixelText(tr("InstalledVersionAndFile", installed.version, file.version),
+                size = Ts.Small, color = Bl.TextDim)
+        }
+        PixelText(tr("InstallSentWarning"), size = Ts.Small, color = Bl.TextFaint)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PixelButton(tr("Cancel"), { onAnswer(false) }, Modifier.weight(1f), fontSize = Ts.Body)
+            PixelButton(tr("InstallAndEnable"), { onAnswer(true) }, Modifier.weight(1f), fill = Bl.TitleFill,
+                fontSize = Ts.Body)
+        }
+    }
+}
+
 @Composable
 private fun UpdateImportDialog(file: ModManifest, installed: ModManifest, onAnswer: (Boolean) -> Unit) {
     PixelDialog(tr("UpdateModQuestion"), onDismiss = { onAnswer(false) }) {

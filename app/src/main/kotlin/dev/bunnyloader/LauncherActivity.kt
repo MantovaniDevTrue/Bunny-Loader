@@ -93,6 +93,8 @@ import dev.bunnyloader.ui.cardFx
  * navegação fica nas bordas e o centro é a única ação que importa.
  */
 class LauncherActivity : ComponentActivity() {
+    private lateinit var shell: Shell
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         UiLocalization.initialize(this)
@@ -102,7 +104,25 @@ class LauncherActivity : ComponentActivity() {
                 return modelClass.cast(LauncherState(Shell(applicationContext)))
             }
         })[LauncherState::class.java]
+        shell = model.shell
         setContent { LauncherScreen(model.shell) }
+        if (savedInstanceState == null) receivePackage(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receivePackage(intent)
+    }
+
+    /** Um pacote entregue por outro app: vai para a confirmação na aba de pacotes. */
+    private fun receivePackage(intent: Intent?) {
+        if (intent?.action != ACTION_IMPORT_PACKAGE) return
+        intent.data?.let(shell::receivePackage)
+    }
+
+    private companion object {
+        const val ACTION_IMPORT_PACKAGE = "dev.bunnyloader.action.IMPORT_PACKAGE"
     }
 }
 
@@ -141,6 +161,12 @@ private fun LauncherScreen(shell: Shell) {
     var themeEffects by remember { mutableStateOf(prefs.themeEffects) }
     // Início sem nada por cima: só o cenário (ver InicioTab).
     var immersive by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(shell.sentRequest) {
+        if (shell.sentRequest > 0) {
+            openMod = null
+            tab = Tab.PACOTES
+        }
+    }
     androidx.compose.runtime.LaunchedEffect(tab, openMod) {
         if (tab != Tab.INICIO || openMod != null) immersive = false
     }

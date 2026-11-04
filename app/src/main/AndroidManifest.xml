@@ -60,6 +60,12 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Outro app entrega um pacote (.bl). Nada instala sem a confirmação na tela. -->
+            <intent-filter>
+                <action android:name="dev.bunnyloader.action.IMPORT_PACKAGE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="*/*" />
+            </intent-filter>
         </activity>
 
         <!-- O "Reiniciar" do Mod Menu: no processo do launcher, espera o

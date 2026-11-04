@@ -523,6 +523,61 @@ class Shell(context: Context) {
         }
     }
 
+    /** Muda a cada pacote entregue por outro app: a tela vai para a aba de pacotes. */
+    var sentRequest by mutableStateOf(0)
+        private set
+
+    /** Um pacote entregue por outro app, esperando a resposta "instalar e ativar?". */
+    var pendingSent by mutableStateOf<ModRepository.StagedPackage?>(null)
+        private set
+
+    var sentResult by mutableStateOf<Result<ModManifest>?>(null)
+        private set
+
+    fun clearSentResult() {
+        sentResult = null
+    }
+
+    /**
+     * Prepara um pacote que outro app entregou. Qualquer app pode pedir isto,
+     * e um mod roda código dentro do jogo: nada entra sem answerSent(true).
+     */
+    fun receivePackage(uri: Uri) {
+        if (importProgress != null || pendingUpdate != null || pendingSent != null) return
+        sentRequest++
+        importProgress = 0f
+        scope.launch {
+            val staged = installLock.withLock { withContext(Dispatchers.IO) { repo.stage(uri) } }
+            importProgress = null
+            staged.fold(
+                onSuccess = { pendingSent = it },
+                onFailure = { sentResult = Result.failure(it) },
+            )
+        }
+    }
+
+    /** A resposta da confirmação: instala e já deixa o mod ligado, ou joga o pacote fora. */
+    fun answerSent(install: Boolean) {
+        val pkg = pendingSent ?: return
+        pendingSent = null
+        if (!install) {
+            scope.launch(Dispatchers.IO) { repo.discard(pkg) }
+            sentResult = Result.failure(ImportCancelled())
+            return
+        }
+        importProgress = 0.95f
+        scope.launch {
+            val result = installLock.withLock {
+                withContext(Dispatchers.IO) {
+                    repo.commit(pkg).onSuccess { repo.setEnabled(it.uid, true) }
+                }
+            }
+            importProgress = null
+            sentResult = result
+            rescan()
+        }
+    }
+
     private fun finishImport(pkg: ModRepository.StagedPackage, onResult: (Result<ModManifest>) -> Unit) {
         scope.launch {
             val result = installLock.withLock { withContext(Dispatchers.IO) { repo.commit(pkg) } }
