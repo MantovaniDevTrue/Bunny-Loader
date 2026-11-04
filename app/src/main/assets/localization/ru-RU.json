@@ -382,7 +382,7 @@
   "InstallSentQuestion": "Установить и включить этот мод?",
   "InstallSentWarning": "Этот пакет отправило другое приложение. Устанавливайте только моды, которым доверяете.",
   "InstallAndEnable": "Установить и включить",
-  "InstalledAndEnabled": "{0}: установлен и включён.",
+  "InstalledAndEnabled": "%1$s: установлен и включён.",
   "ImportingPackage": "Импорт пакета",
   "PercentDone": "Готово: %1$s%%",
   "UpdateModQuestion": "Обновить мод?",

@@ -382,7 +382,7 @@
   "InstallSentQuestion": "ติดตั้งและเปิดใช้ม็อดนี้หรือไม่",
   "InstallSentWarning": "แอปอื่นส่งแพ็กเกจนี้มา ติดตั้งเฉพาะม็อดที่คุณเชื่อถือ",
   "InstallAndEnable": "ติดตั้งและเปิดใช้",
-  "InstalledAndEnabled": "ติดตั้งและเปิดใช้ {0} แล้ว",
+  "InstalledAndEnabled": "ติดตั้งและเปิดใช้ %1$s แล้ว",
   "ImportingPackage": "กำลังนำเข้าแพ็กเกจ",
   "PercentDone": "เสร็จแล้ว %1$s%%",
   "UpdateModQuestion": "อัปเดตม็อดไหม?",

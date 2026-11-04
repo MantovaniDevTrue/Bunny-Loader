@@ -382,7 +382,7 @@
   "InstallSentQuestion": "Cài đặt và bật mod này?",
   "InstallSentWarning": "Một ứng dụng khác đã gửi gói này. Chỉ cài mod bạn tin tưởng.",
   "InstallAndEnable": "Cài đặt và bật",
-  "InstalledAndEnabled": "Đã cài đặt và bật {0}.",
+  "InstalledAndEnabled": "Đã cài đặt và bật %1$s.",
   "ImportingPackage": "Đang nhập gói",
   "PercentDone": "Đã xong %1$s%%",
   "UpdateModQuestion": "Cập nhật mod?",

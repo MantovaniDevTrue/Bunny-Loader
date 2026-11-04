@@ -382,7 +382,7 @@
   "InstallSentQuestion": "Instalar e ativar este mod?",
   "InstallSentWarning": "Outro app enviou este pacote. Instale só mods em que você confia.",
   "InstallAndEnable": "Instalar e ativar",
-  "InstalledAndEnabled": "{0} instalado e ativado.",
+  "InstalledAndEnabled": "%1$s instalado e ativado.",
   "ImportingPackage": "Importando pacote",
   "PercentDone": "%1$s%% concluído",
   "UpdateModQuestion": "Atualizar mod?",

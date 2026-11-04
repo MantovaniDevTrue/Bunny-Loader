@@ -382,7 +382,7 @@
   "InstallSentQuestion": "安装并启用此模组？",
   "InstallSentWarning": "此安装包由其他应用发送。请只安装你信任的模组。",
   "InstallAndEnable": "安装并启用",
-  "InstalledAndEnabled": "已安装并启用 {0}。",
+  "InstalledAndEnabled": "已安装并启用 %1$s。",
   "ImportingPackage": "正在导入资源包",
   "PercentDone": "已完成 %1$s%%",
   "UpdateModQuestion": "更新模组？",
