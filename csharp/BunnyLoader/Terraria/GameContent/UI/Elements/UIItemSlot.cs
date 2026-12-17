@@ -1,4 +1,5 @@
 using System;
+using Microsoft.Xna.Framework.Graphics;
 using Terraria.ModLoader.Core;
 using Terraria.UI;
 
@@ -83,6 +84,20 @@ public partial class UIItemSlot : UIElement
     public bool AllowPlace { get; set; } = true;
     public bool AllowTake { get; set; } = true;
     public bool AllowSwap { get; set; } = true;
+    public bool ShowTooltip { get; set; } = true;
+
+    /// <summary>
+    /// Fundo do slot. Null usa o fundo de inventário do jogo
+    /// (Main.inventoryBack), como um slot comum.
+    /// </summary>
+    public Color? BackgroundColor { get; set; }
+
+    /// <summary>
+    /// Tipo de item desenhado apagado quando o slot está vazio, pra
+    /// indicar o que ele aceita (ex.: só minério). 0 = sem placeholder.
+    /// Não é um item de verdade: não dá pra pegar nem conta como conteúdo.
+    /// </summary>
+    public int PlaceholderItemType { get; set; }
 
 
 

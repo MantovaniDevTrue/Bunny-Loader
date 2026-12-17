@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Terraria.Audio;
+using Terraria.ModLoader.Core;
+using Terraria.UI;
 
 namespace Terraria.GameContent.UI.Elements;
 
@@ -26,6 +28,97 @@ public partial class UIItemSlot
     long visibleUntilMs;
 
     long registeredUntilMs;
+
+    void RegisterVisible()
+    {
+        long now = Environment.TickCount64;
+        visibleUntilMs = now + VisibleValidMs;
+        UIInput.EnsureHooked();
+        // Já registrado e ainda válido: só renova, sem varrer a lista
+        // (grade com muitos slots desenhando todo frame).
+        if (now < registeredUntilMs) return;
+        registeredUntilMs = visibleUntilMs;
+        lock (visibleGate)
+        {
+            foreach (WeakReference<UIItemSlot> weak in visibleSlots)
+                if (weak.TryGetTarget(out UIItemSlot? slot) && slot == this)
+                    return;
+            visibleSlots.Add(new WeakReference<UIItemSlot>(this));
+        }
+    }
+
+    static List<UIItemSlot> VisibleSlots()
+    {
+        long now = Environment.TickCount64;
+        var slots = new List<UIItemSlot>();
+        lock (visibleGate)
+        {
+            for (int i = visibleSlots.Count - 1; i >= 0; i--)
+            {
+                if (!visibleSlots[i].TryGetTarget(out UIItemSlot? slot) || now > slot.visibleUntilMs)
+                {
+                    visibleSlots.RemoveAt(i);
+                    // Janela fechou/desativou: seleção não ressuscita
+                    // quando o slot voltar a desenhar.
+                    if (slot != null && SelectedSlot() == slot) ClearSelection();
+                }
+                else
+                    slots.Add(slot);
+            }
+        }
+        return slots;
+    }
+
+    // Chamado pelo UIInput no hook de DrawInterface, ANTES do desenho
+    // nativo da interface (que é quem resolve o drop do inventário).
+    internal static void ProcessBeforeNativeInterface()
+    {
+        try
+        {
+            List<UIItemSlot> slots = VisibleSlots();
+            bool down = Main.mouseLeft;
+            var point = new Vector2(Main.mouseX, Main.mouseY);
+            if (down && !nativeWasDown)
+            {
+                bool anyInside = false;
+                foreach (UIItemSlot slot in slots)
+                {
+                    slot.Press(point);
+                    anyInside |= slot.pressInside;
+                }
+                // Tocar fora (inventário nativo, outra janela, mundo)
+                // limpa a seleção: as informações do outro toque mandam.
+                if (!anyInside) ClearSelection();
+            }
+            else if (down)
+            {
+                foreach (UIItemSlot slot in slots) slot.Hold(point);
+            }
+            else if (!down && nativeWasDown)
+            {
+                Release(point, slots);
+            }
+            nativeWasDown = down;
+        }
+        catch (Exception e) { ItemHooks.Report("UIItemSlot (gesture)", e); }
+    }
+
+    // Chamado depois do desenho nativo: se o arrasto saiu deste slot e
+    // foi solto fora dele, o inventário nativo já colocou/trocou/juntou.
+    // O que sobrou na mão (item trocado ou resto de stack) volta pra
+    // origem, como num slot comum; se o jogo não colocou em lugar
+    // nenhum, o item inteiro volta pra origem em vez de ficar perdido
+    // na mão. Nada some e nada duplica: é sempre o mesmo mouseItem.
+    internal static void ProcessAfterNativeInterface()
+    {
+        if (!dragReleasePending) return;
+        dragReleasePending = false;
+        UIItemSlot? origin = dragOrigin;
+        dragOrigin = null;
+        if (origin == null) return;
+        try { origin.ReturnLeftover(); }
+        catch (Exception e) { ItemHooks.Report("UIItemSlot (drop return)", e); }
+    }
 
     void ReturnLeftover()
     {

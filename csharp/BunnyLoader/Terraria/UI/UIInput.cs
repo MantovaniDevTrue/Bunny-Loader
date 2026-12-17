@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using BunnyLoader;
 using Microsoft.Xna.Framework;
+using Terraria.GameContent.UI.Elements;
 using Terraria.ModLoader.Core;
 
 namespace Terraria.UI;
@@ -47,6 +48,11 @@ internal static class UIInput
     const int MaxRegionalRects = 64;
     static bool hooked;
     static long blockUntil;
+    static long slotVisibleUntil;
+
+    internal static bool AllowInventory => Environment.TickCount64 < slotVisibleUntil;
+
+    internal static void SlotVisible() => slotVisibleUntil = Environment.TickCount64 + BlockValidMs;
     static bool blocking;
     static bool loggedBlock;
     static bool loggedRegional;
@@ -191,16 +197,20 @@ internal static class UIInput
     // Main.mouseLeft, not this dispatch, so the close button stays clickable.
     static void CursorDispatch(On_GUIVirtualInputController.orig_UpdateCursor orig, GUIVirtualInputController self, Cursor cursor)
     {
-        if (!BlockActive && !CursorOnRegionalPanel(cursor)) orig(self, cursor);
+        // With a visible UIItemSlot the dispatch runs so the inventory
+        // button works; ButtonControl below filters every other button.
+        if ((!BlockActive || AllowInventory) && !CursorOnRegionalPanel(cursor)) orig(self, cursor);
     }
 
     static void SecondaryCursorDispatch(On_GUIVirtualInputController.orig_SecondaryUpdateCursor orig, GUIVirtualInputController self, Cursor cursor)
     {
-        if (!BlockActive && !CursorOnRegionalPanel(cursor)) orig(self, cursor);
+        if ((!BlockActive || AllowInventory) && !CursorOnRegionalPanel(cursor)) orig(self, cursor);
     }
 
     static bool ButtonAllowed(VirtualControlsHardwareConfigurationMapping_Layout.ContolType action, Vector2 cursorUIPosition) =>
-        !InRegionalBlock(cursorUIPosition) && !BlockActive;
+        !InRegionalBlock(cursorUIPosition) &&
+        (!BlockActive || (AllowInventory &&
+            action == VirtualControlsHardwareConfigurationMapping_Layout.ContolType.InventoryToggle));
 
     static void ButtonControl(On_GUIVirtualInputController.orig_UpdateCursorButtonControl orig, GUIVirtualInputController self, Vector2 cursorUIPosition, Cursor cursor, int slot, VirtualControlsHardwareConfigurationMapping_Layout.ContolType action, VirtualControlsHardwareConfigurationMapping_Layout slotConfig, bool expanded, ref float expandedSize)
     {
@@ -259,7 +269,7 @@ internal static class UIInput
         {
             // Revert an inventory toggle applied inside orig, and scrub
             // any sustained fire state left behind.
-            Main.playerInventory = inventoryBefore;
+            if (!AllowInventory) Main.playerInventory = inventoryBefore;
             Player local = Main.LocalPlayer;
             if (!local.IsNull) local.mouseInterface = true;
             if (!self.IsNull)
@@ -318,7 +328,22 @@ internal static class UIInput
     {
         try { CaptureTouch(); }
         catch (Exception e) { ItemHooks.Report("UserInterface (touch)", e); }
-        orig(self, gameTime);
+        // UIItemSlot drops must be resolved BEFORE the native interface
+        // draw: that draw is where the game resolves its own inventory
+        // drag-and-drop and returns an item dropped outside a known slot
+        // to its origin. Handling the release in Update ran a
+        // frame later, after the item was already back in the inventory.
+        UIItemSlot.ProcessBeforeNativeInterface();
+        try { orig(self, gameTime); }
+        finally
+        {
+            // After the native draw, a drag that started in a mod slot and
+            // was released over the inventory has been placed/swapped/merged
+            // by the game; whatever is left in hand returns to the mod slot.
+            // Finally: even if the native draw throws, the pending drop
+            // is finalized this frame instead of sticking to a later one.
+            UIItemSlot.ProcessAfterNativeInterface();
+        }
         // Regions must be registered AFTER the game's interface draw, like
         // the config menu popup does during its own draw: registering before
         // orig let the game's draw clear them before the next update ever
