@@ -44,4 +44,12 @@ data class Item(
 
     fun downloadPreview(url: String): ByteArray? =
         SteamWorkshopBrowse.downloadPreview(url)
+
+    fun fetchItem(id: String): Item = SteamWorkshopDetails.fetch(id)
+
+    fun parseDetails(text: String, requestedId: String): Item =
+        SteamWorkshopDetails.parse(text, requestedId)
+
+    fun checkedFileUrl(raw: String): String =
+        SteamWorkshopDetails.checkedFileUrl(raw)
 }
