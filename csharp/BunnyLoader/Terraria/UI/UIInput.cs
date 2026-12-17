@@ -41,10 +41,15 @@ internal static class UIInput
     static readonly List<Touch> events = new();
     static readonly HashSet<UserInterface> drawn = new();
     static readonly List<UserInterface> registering = new();
+    // Regional block rects (UI coordinates), each renewed every frame
+    // the owning UI draws and expiring on its own like the full block.
+    static readonly List<(Rectangle Rect, long Until)> regionalRects = new();
+    const int MaxRegionalRects = 64;
     static bool hooked;
     static long blockUntil;
     static bool blocking;
     static bool loggedBlock;
+    static bool loggedRegional;
 
     internal static int Sequence { get; private set; }
 
@@ -56,18 +61,78 @@ internal static class UIInput
 
     internal static bool BlockActive => Environment.TickCount64 < blockUntil;
 
+    internal static bool RegionalActive
+    {
+        get
+        {
+            long now = Environment.TickCount64;
+            foreach ((Rectangle _, long until) in regionalRects)
+                if (now < until) return true;
+            return false;
+        }
+    }
+
+    // Touches landing on a regional panel are the panel's; everything
+    // outside keeps working (walk button beside a boss-checklist panel).
+    internal static bool InRegionalBlock(Vector2 uiPosition)
+    {
+        long now = Environment.TickCount64;
+        foreach ((Rectangle rect, long until) in regionalRects)
+        {
+            if (now >= until) continue;
+            if (uiPosition.X >= rect.X && uiPosition.X < rect.X + rect.Width &&
+                uiPosition.Y >= rect.Y && uiPosition.Y < rect.Y + rect.Height)
+                return true;
+        }
+        return false;
+    }
+
+    static void AddRegionalRect(Rectangle rect)
+    {
+        if (rect.Width <= 0 || rect.Height <= 0) return;
+        long until = Environment.TickCount64 + BlockValidMs;
+        for (int i = regionalRects.Count - 1; i >= 0; i--)
+        {
+            if (regionalRects[i].Rect == rect)
+            {
+                regionalRects[i] = (rect, until);
+                return;
+            }
+            if (Environment.TickCount64 >= regionalRects[i].Until)
+                regionalRects.RemoveAt(i);
+        }
+        if (regionalRects.Count < MaxRegionalRects)
+            regionalRects.Add((rect, until));
+    }
+
     internal static void Drawn(UserInterface ui)
     {
         if (ui == null) return;
         drawn.Add(ui);
-        if (ui.CurrentState != null && ui.BlockGameTouchControls)
-            blockUntil = Environment.TickCount64 + BlockValidMs;
+        if (ui.CurrentState != null)
+        {
+            if (ui.BlockMode == TouchControlBlockMode.FullScreen)
+                blockUntil = Environment.TickCount64 + BlockValidMs;
+            else if (ui.BlockMode == TouchControlBlockMode.Regional)
+            {
+                var rects = new List<Rectangle>();
+                try { ui.CollectElementRects(rects); }
+                catch (Exception e) { ItemHooks.Report("TouchControls (regional rects)", e); }
+                foreach (Rectangle rect in rects) AddRegionalRect(rect);
+            }
+        }
         EnsureHooked();
     }
 
     internal static void SuppressTouchControls()
     {
         blockUntil = Environment.TickCount64 + BlockValidMs;
+        EnsureHooked();
+    }
+
+    internal static void SuppressTouchControlsInRegion(Rectangle region)
+    {
+        AddRegionalRect(region);
         EnsureHooked();
     }
 
@@ -107,7 +172,17 @@ internal static class UIInput
 
     static void TouchCursorDown(On_GUIVirtualInputController.orig_HandleTouchCursorDown orig, GUIVirtualInputController self, int slot, Vector2 cursorUIPosition, Cursor cursor)
     {
-        if (!BlockActive) orig(self, slot, cursorUIPosition, cursor);
+        if (!BlockActive && !InRegionalBlock(cursorUIPosition)) orig(self, slot, cursorUIPosition, cursor);
+    }
+
+    // Regional: drop the whole dispatch for a cursor touching the panel,
+    // so its button/aim/jump never activates; other cursors (the walk
+    // stick outside the panel) dispatch normally.
+    static bool CursorOnRegionalPanel(Cursor cursor)
+    {
+        if (!RegionalActive || cursor.IsNull) return false;
+        try { return InRegionalBlock(XNAUnityRunner.AdjustRealScreenForUI(cursor.Position)); }
+        catch (Exception e) { ItemHooks.Report("TouchControls (regional cursor)", e); return false; }
     }
 
     // Aim/fire ball and inventory button are dispatched per cursor inside
@@ -116,16 +191,16 @@ internal static class UIInput
     // Main.mouseLeft, not this dispatch, so the close button stays clickable.
     static void CursorDispatch(On_GUIVirtualInputController.orig_UpdateCursor orig, GUIVirtualInputController self, Cursor cursor)
     {
-        if (!BlockActive) orig(self, cursor);
+        if (!BlockActive && !CursorOnRegionalPanel(cursor)) orig(self, cursor);
     }
 
     static void SecondaryCursorDispatch(On_GUIVirtualInputController.orig_SecondaryUpdateCursor orig, GUIVirtualInputController self, Cursor cursor)
     {
-        if (!BlockActive) orig(self, cursor);
+        if (!BlockActive && !CursorOnRegionalPanel(cursor)) orig(self, cursor);
     }
 
     static bool ButtonAllowed(VirtualControlsHardwareConfigurationMapping_Layout.ContolType action, Vector2 cursorUIPosition) =>
-        !BlockActive;
+        !InRegionalBlock(cursorUIPosition) && !BlockActive;
 
     static void ButtonControl(On_GUIVirtualInputController.orig_UpdateCursorButtonControl orig, GUIVirtualInputController self, Vector2 cursorUIPosition, Cursor cursor, int slot, VirtualControlsHardwareConfigurationMapping_Layout.ContolType action, VirtualControlsHardwareConfigurationMapping_Layout slotConfig, bool expanded, ref float expandedSize)
     {
@@ -139,12 +214,12 @@ internal static class UIInput
 
     static void GroupControl(On_GUIVirtualInputController.orig_UpdateCursorGroupControl orig, GUIVirtualInputController self, Vector2 cursorUIPosition, Cursor cursor, int slot, VirtualControlsBinding_Layout binding, VirtualControlsHardwareConfigurationMapping_Layout slotConfig, bool expanded, ref float expandedSize)
     {
-        if (!BlockActive) orig(self, cursorUIPosition, cursor, slot, binding, slotConfig, expanded, ref expandedSize);
+        if (!BlockActive && !InRegionalBlock(cursorUIPosition)) orig(self, cursorUIPosition, cursor, slot, binding, slotConfig, expanded, ref expandedSize);
     }
 
     static void ExpandedGroupControl(On_GUIVirtualInputController.orig_UpdateExpandedCursorGroupControl orig, GUIVirtualInputController self, Vector2 cursorUIPosition, Cursor cursor, int slot, VirtualControlsBinding_Layout binding, VirtualControlsHardwareConfigurationMapping_Layout slotConfig, bool expanded, ref float expandedSize)
     {
-        if (!BlockActive) orig(self, cursorUIPosition, cursor, slot, binding, slotConfig, expanded, ref expandedSize);
+        if (!BlockActive && !InRegionalBlock(cursorUIPosition)) orig(self, cursorUIPosition, cursor, slot, binding, slotConfig, expanded, ref expandedSize);
     }
 
     static void CursorMovement(On_GUIVirtualInputController.orig_UpdateCursorMovement orig, GUIVirtualInputController self)
@@ -162,6 +237,22 @@ internal static class UIInput
         if (!BlockActive)
         {
             blocking = false;
+            // Regional: clicking the panel must not use the held item,
+            // but everything outside the panel stays untouched.
+            try
+            {
+                if (RegionalActive && InRegionalBlock(new Vector2(Main.mouseX, Main.mouseY)))
+                {
+                    Player local = Main.LocalPlayer;
+                    if (!local.IsNull) local.mouseInterface = true;
+                    if (!loggedRegional)
+                    {
+                        loggedRegional = true;
+                        Log.Info("touch controls: regional block by mod UI (only touches on the panel)");
+                    }
+                }
+            }
+            catch (Exception e) { ItemHooks.Report("TouchControls (regional)", e); }
             return;
         }
         try
@@ -249,12 +340,21 @@ internal static class UIInput
 
     static void RegisterRegions()
     {
-        if (BlockActive)
+        if (BlockActive || RegionalActive)
         {
             try
             {
                 GUIInputRegionManager manager = GUIInputRegionManager.Instance;
-                if (!manager.IsNull) manager.RegisterInputRegion(FullScreenRegion);
+                if (!manager.IsNull)
+                {
+                    if (BlockActive) manager.RegisterInputRegion(FullScreenRegion);
+                    else
+                    {
+                        long now = Environment.TickCount64;
+                        foreach ((Rectangle rect, long until) in regionalRects)
+                            if (now < until) manager.RegisterInputRegion(rect);
+                    }
+                }
             }
             catch (Exception e) { ItemHooks.Report("TouchControls (region)", e); }
         }
