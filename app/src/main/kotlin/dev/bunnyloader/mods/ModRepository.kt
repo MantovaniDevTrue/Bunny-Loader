@@ -6,12 +6,10 @@ import android.provider.OpenableColumns
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
-import java.io.BufferedInputStream
 import java.io.File
 import java.io.FilterInputStream
 import java.io.InputStream
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 class ModRepository(private val context: Context) {
@@ -25,7 +23,7 @@ class ModRepository(private val context: Context) {
         .filter { it.isDirectory && !it.name.startsWith('.') }
         .mapNotNull { dir -> readManifest(dir)?.let { dir to it } }
         .filter { (_, m) -> m.hasValidUid }
-        .mapNotNull { (dir, m) -> m.takeIf { settle(dir, it) } }
+        .mapNotNull { (dir, m) -> reclassify(dir, m).takeIf { settle(dir, it) } }
         .distinctBy { it.uid }
         val saved = savedOrder()
         val byUid = found.associateBy { it.uid }
@@ -69,6 +67,39 @@ class ModRepository(private val context: Context) {
         return dir.renameTo(target)
     }
 
+    /**
+     * Pack antigo importado como textura mas com som/música dentro (a capa
+     * icon.png contava como textura) é reclassificado pelas pastas reais,
+     * sem precisar reimportar. Só resource pack; mod com código não mexe.
+     */
+    private fun reclassify(dir: File, manifest: ModManifest): ModManifest {
+        if (manifest.packType == PackType.MOD) return manifest
+        val kinds = buildList {
+            if (TexturePackFiles.hasSounds(dir)) add("sound")
+            if (TexturePackFiles.hasImages(dir)) add("texture")
+            if (TexturePackFiles.hasFonts(dir)) add("font")
+        }
+        if (kinds.isEmpty()) return manifest
+        val type = kinds.joinToString("+")
+        val category = when (kinds.first()) {
+            "sound" -> "Sons"
+            "texture" -> "Texturas"
+            else -> "Fontes"
+        }
+        if (manifest.type == type && manifest.category == category) return manifest
+        val fixed = manifest.copy(type = type, category = category)
+        runCatching {
+            val target = Catalog.MANIFESTS.map { File(dir, it) }.firstOrNull { it.isFile }
+                ?: File(dir, Catalog.MANIFESTS.first())
+            val part = File(dir, ".manifest.json.part")
+            part.writeText(json.encodeToString(fixed))
+            if (!part.renameTo(target)) {
+                part.copyTo(target, overwrite = true); part.delete()
+            }
+        }
+        return fixed
+    }
+
     class StagedPackage internal constructor(
         val manifest: ModManifest,
         val installed: ModManifest?,
@@ -99,12 +130,15 @@ class ModRepository(private val context: Context) {
         onProgress: (Float) -> Unit = {},
         open: () -> InputStream?,
     ): Result<StagedPackage> = runCatching {
+        require(size <= PackageZip.MAX_COMPRESSED_BYTES) {
+            "o pacote passa de ${PackageZip.MAX_COMPRESSED_BYTES / (1024 * 1024)} MB"
+        }
         val temp = stagingDir().apply { deleteRecursively(); mkdirs() }
         try {
             onProgress(0f)
             val entries = open()
                 ?.let { raw -> CountingInputStream(raw) { read -> if (size > 0) onProgress(UNZIP_SHARE * read / size) } }
-                ?.use { unzip(it, temp) }
+                ?.use { PackageZip.extract(it, temp) }
                 ?: error("não consegui abrir o arquivo")
             require(entries > 0) {
                 "isto não é um pacote: o arquivo precisa ser um zip (.bl, .bmod ou .zip) com " +
@@ -270,11 +304,21 @@ class ModRepository(private val context: Context) {
             dll.takeIf { it.isFile && it.extension.equals("dll", ignoreCase = true) }
         }
 
-    private fun nativeEntry(m: ModManifest): String? = when (m.packType) {
-        PackType.TEXTURE -> "@texture"
-        PackType.FONT -> "@font"
-        PackType.SOUND -> "@sound"
-        PackType.MOD -> entryName(m.uid)
+    fun nativeEntry(m: ModManifest): String? {
+        if (m.packType == PackType.MOD) return entryName(m.uid)
+        val dir = dirOf(m.uid)
+        val kinds = buildList {
+            if (dir != null && TexturePackFiles.hasSounds(dir)) add("sound")
+            if (dir != null && TexturePackFiles.hasImages(dir)) add("texture")
+            if (dir != null && TexturePackFiles.hasFonts(dir)) add("font")
+        }.ifEmpty {
+            listOf(when (m.packType) {
+                PackType.SOUND -> "sound"
+                PackType.FONT -> "font"
+                else -> "texture"
+            })
+        }
+        return "@" + kinds.joinToString("+")
     }
 
     fun entryName(uid: String): String? = dirOf(uid)?.let { entryOf(it)?.name }
@@ -285,6 +329,10 @@ class ModRepository(private val context: Context) {
         val m = readManifest(dir) ?: return null
         if (m.packType == PackType.TEXTURE) return TexturePackFiles.images(dir)?.takeIf { TexturePackFiles.hasImages(dir) }
         if (m.packType == PackType.FONT) return TexturePackFiles.fonts(dir)?.takeIf { TexturePackFiles.hasFonts(dir) }
+        if (m.packType == PackType.SOUND) {
+            return (TexturePackFiles.sounds(dir) ?: TexturePackFiles.music(dir))
+                ?.takeIf { TexturePackFiles.hasSounds(dir) }
+        }
         return m.entryNames.firstNotNullOfOrNull { name ->
             resolvePackagePath(dir.path, true, name)?.let(::File)?.takeIf { it.isFile }
         }
@@ -295,31 +343,6 @@ class ModRepository(private val context: Context) {
         .firstOrNull { it.isFile }
         ?.let { f -> runCatching { json.decodeFromString<ModManifest>(f.readText()) }.getOrNull() }
 
-    private fun unzip(input: InputStream, target: File): Int {
-        var count = 0
-        val base = target.canonicalPath + File.separator
-        val buffer = ByteArray(COPY_BUFFER)
-        ZipInputStream(BufferedInputStream(input, COPY_BUFFER)).use { zip ->
-            generateSequence { zip.nextEntry }.forEach { entry ->
-                count++
-                val out = File(target, entry.name).canonicalFile
-                require(out.path.startsWith(base)) { "caminho inválido no zip" }
-                if (entry.isDirectory) out.mkdirs()
-                else {
-                    out.parentFile?.mkdirs()
-                    out.outputStream().use { file ->
-                        while (true) {
-                            val n = zip.read(buffer)
-                            if (n < 0) break
-                            file.write(buffer, 0, n)
-                        }
-                    }
-                }
-            }
-        }
-        return count
-    }
-
     fun dirOf(uid: String): File? = File(modsDir, uid).takeIf { it.isDirectory }
 
     fun nameOf(uid: String): String? = dirOf(uid)?.let(::readManifest)?.let { it.name.ifBlank { it.id } }
@@ -327,7 +350,6 @@ class ModRepository(private val context: Context) {
     companion object {
         const val BL_VERSION = 3
         private const val UNZIP_SHARE = 0.95f
-        private const val COPY_BUFFER = 64 * 1024
         const val MIN_BL_VERSION = 3
         const val PACKS_DIR = "bunny_packs"
 
