@@ -52,4 +52,7 @@ data class Item(
 
     fun checkedFileUrl(raw: String): String =
         SteamWorkshopDetails.checkedFileUrl(raw)
+
+    fun download(item: Item, dest: File, onProgress: (Float) -> Unit = {}) =
+        SteamWorkshopDownload.download(item, dest, onProgress)
 }
