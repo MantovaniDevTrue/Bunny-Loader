@@ -27,4 +27,21 @@ data class Item(
         val manifestId: Long = 0,
         val previewUrl: String = "",
 )
+
+    fun parseId(input: String): String = SteamWorkshopIds.parse(input)
+
+    fun browse(query: String, page: Int): List<Listing> =
+        SteamWorkshopBrowse.browse(query, page)
+
+    internal fun parseBrowseIds(html: String): List<String> =
+        SteamWorkshopBrowse.parseBrowseIds(html)
+
+    internal fun parseListings(text: String, requested: Set<String>): List<Listing> =
+        SteamWorkshopBrowse.parseListings(text, requested)
+
+    internal fun checkedPreviewUrl(raw: String): String =
+        SteamWorkshopBrowse.checkedPreviewUrl(raw)
+
+    fun downloadPreview(url: String): ByteArray? =
+        SteamWorkshopBrowse.downloadPreview(url)
 }
