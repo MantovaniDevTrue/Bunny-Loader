@@ -61,42 +61,45 @@ const MethodInfo* sig(Il2CppClass* cls, const char* text) {
 }
 
 bool resolve() {
-    static bool tried = false;
-    if (tried) return g_refs.ok;
-    tried = true;
-    auto& a = il2cpp::api();
-    Refs& r = g_refs;
-    r.packet = il2cpp::findClass({"Terraria.Net", "NetPacket", {}});
-    Il2CppClass* manager = il2cpp::findClass({"Terraria.Net", "NetManager", {}});
-    Il2CppClass* main = il2cpp::findClass({"Terraria", "Main", {}});
-    Il2CppClass* message = il2cpp::findClass({"Terraria", "NetMessage", {}});
-    Il2CppClass* buffer = il2cpp::findClass({"Terraria", "MessageBuffer", {}});
-    r.byteCls = il2cpp::findClass({"System", "Byte", {}});
-    r.packetCtor = sig(r.packet, "void .ctor(ushort id, int size)");
-    r.packetWriter = r.packet ? a.class_get_method_from_name(r.packet, "get_Writer", 0) : nullptr;
-    r.packetShrink = sig(r.packet, "void ShrinkToFit()");
-    r.sendToServer = sig(manager, "void SendToServer(NetPacket packet)");
-    r.sendToClient = sig(manager, "void SendToClient(NetPacket packet, int clientId)");
-    r.broadcast = sig(manager, "void Broadcast(NetPacket packet, int ignoreClient)");
-    r.read = sig(manager, "void Read(BinaryReader reader, int userId, int readLength)");
-    r.sendData = sig(message, "void SendData(int msgType, int remoteClient, int ignoreClient, NetworkText text, int number, float number2, float number3, float number4, int number5, int number6, int number7)");
-    r.processData = sig(buffer, "void ProcessData(byte[] messageData, int length, out int messageType)");
-    r.managerInstance = manager ? il2cpp::findField(manager, "Instance") : nullptr;
-    r.managerGetter = manager && !r.managerInstance ? a.class_get_method_from_name(manager, "get_Instance", 0) : nullptr;
-    r.netMode = main ? il2cpp::findField(main, "netMode") : nullptr;
-    r.clientUuid = main ? il2cpp::findField(main, "clientUUID") : nullptr;
-    r.whoAmI = buffer ? il2cpp::fieldOffset(buffer, "whoAmI") : -1;
-    r.ok = r.packet && r.byteCls && r.packetCtor && r.packetWriter && r.packetShrink && r.sendToServer && r.sendToClient &&
-           r.broadcast && r.read && (r.managerInstance || r.managerGetter) && r.netMode;
-    if (!r.ok) {
-        BL_ERROR("C# net: game refs missing (NetPacket=%p ctor=%p Writer=%p Read=%p SendToServer=%p netMode=%p)",
-                 (void*)r.packet, (void*)r.packetCtor, (void*)r.packetWriter, (void*)r.read, (void*)r.sendToServer, (void*)r.netMode);
-    }
-    return r.ok;
+    static std::once_flag once;
+    std::call_once(once, [] {
+        auto& a = il2cpp::api();
+        Refs& r = g_refs;
+        r.packet = il2cpp::findClass({"Terraria.Net", "NetPacket", {}});
+        Il2CppClass* manager = il2cpp::findClass({"Terraria.Net", "NetManager", {}});
+        Il2CppClass* main = il2cpp::findClass({"Terraria", "Main", {}});
+        Il2CppClass* message = il2cpp::findClass({"Terraria", "NetMessage", {}});
+        Il2CppClass* buffer = il2cpp::findClass({"Terraria", "MessageBuffer", {}});
+        r.byteCls = il2cpp::findClass({"System", "Byte", {}});
+        r.packetCtor = sig(r.packet, "void .ctor(ushort id, int size)");
+        r.packetWriter = r.packet ? a.class_get_method_from_name(r.packet, "get_Writer", 0) : nullptr;
+        r.packetShrink = sig(r.packet, "void ShrinkToFit()");
+        r.sendToServer = sig(manager, "void SendToServer(NetPacket packet)");
+        r.sendToClient = sig(manager, "void SendToClient(NetPacket packet, int clientId)");
+        r.broadcast = sig(manager, "void Broadcast(NetPacket packet, int ignoreClient)");
+        r.read = sig(manager, "void Read(BinaryReader reader, int userId, int readLength)");
+        r.sendData = sig(message, "void SendData(int msgType, int remoteClient, int ignoreClient, NetworkText text, int number, float number2, float number3, float number4, int number5, int number6, int number7)");
+        r.processData = sig(buffer, "void ProcessData(byte[] messageData, int length, out int messageType)");
+        r.managerInstance = manager ? il2cpp::findField(manager, "Instance") : nullptr;
+        r.managerGetter = manager && !r.managerInstance ? a.class_get_method_from_name(manager, "get_Instance", 0) : nullptr;
+        r.netMode = main ? il2cpp::findField(main, "netMode") : nullptr;
+        r.clientUuid = main ? il2cpp::findField(main, "clientUUID") : nullptr;
+        r.whoAmI = buffer ? il2cpp::fieldOffset(buffer, "whoAmI") : -1;
+        r.ok = r.packet && r.byteCls && r.packetCtor && r.packetWriter && r.packetShrink && r.sendToServer && r.sendToClient &&
+               r.broadcast && r.read && (r.managerInstance || r.managerGetter) && r.netMode;
+        if (!r.ok) {
+            BL_ERROR("C# net: game refs missing (NetPacket=%p ctor=%p Writer=%p Read=%p SendToServer=%p netMode=%p)",
+                     (void*)r.packet, (void*)r.packetCtor, (void*)r.packetWriter, (void*)r.read, (void*)r.sendToServer, (void*)r.netMode);
+        }
+    });
+    return g_refs.ok;
 }
 
 bool call(const MethodInfo* m, void* self, void** args, const char* what, Il2CppObject** result = nullptr) {
-    if (!m) return false;
+    if (!m) {
+        BL_ERROR("C# net: %s not resolved (null MethodInfo); call skipped", what);
+        return false;
+    }
     Il2CppObject* exc = nullptr;
     Il2CppObject* value = il2cpp::api().runtime_invoke(m, self, args, &exc);
     if (exc) {

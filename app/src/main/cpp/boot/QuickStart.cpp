@@ -140,6 +140,7 @@ bool holdSplashTimer(Il2CppObject* self) {
 }
 
 bool invokeDraw(const MethodInfo* method, void* target, void** args) {
+    if (!method) return false;
     Il2CppObject* exc = nullptr;
     il2cpp::api().runtime_invoke(method, target, args, &exc);
     return !exc;
@@ -308,6 +309,10 @@ Il2CppObject* findByFile(Il2CppObject* list, const std::u16string& file, int32_t
 
 bool invoke(const MethodInfo* m, void* self, void** args, const char* what,
             Il2CppObject** result = nullptr) {
+    if (!m) {
+        BL_ERROR("quick start: %s not resolved (null MethodInfo); call skipped", what);
+        return false;
+    }
     Il2CppObject* exc = nullptr;
     Il2CppObject* r = il2cpp::api().runtime_invoke(m, self, args, &exc);
     if (exc) {

@@ -79,6 +79,10 @@ int32_t intField(Il2CppObject* obj, int32_t offset) {
 }
 
 bool call(const MethodInfo* method, Il2CppObject* self, void** args, Il2CppObject** result) {
+    if (!method) {
+        BL_ERROR("texture data: method not resolved (null MethodInfo); call skipped");
+        return false;
+    }
     Il2CppObject* error = nullptr;
     Il2CppObject* value = il2cpp::api().runtime_invoke(method, self, args, &error);
     if (error) return false;

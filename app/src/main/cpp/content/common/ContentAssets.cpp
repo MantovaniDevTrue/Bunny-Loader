@@ -6,6 +6,7 @@
 #include "il2cpp/Signature.h"
 
 #include <cstdio>
+#include <mutex>
 #include <cstring>
 #include <map>
 
@@ -46,69 +47,77 @@ struct Refs {
 
 Refs& refs() {
     static Refs r;
-    if (r.tried) return r;
-    r.tried = true;
-    using namespace il2cpp;
-    auto& a = api();
-    auto sig = [](Il2CppClass* c, const char* s) -> const MethodInfo* {
-        return c ? findMethodBySignature(c, parseSignature(s)) : nullptr;
-    };
-    Il2CppClass* conv = findClass({"UnityEngine", "ImageConversion", {}});
-    Il2CppClass* unityTexBase = findClass({"UnityEngine", "Texture", {}});
-    Il2CppClass* textures = findClass({"Terraria.GameContent", "TextureAssets", {}});
-    Il2CppClass* language = findClass({"Terraria.Localization", "Language", {}});
-    Il2CppClass* culture = findClass({"Terraria.Localization", "GameCulture", {}});
-    Il2CppClass* array = findClass({"System", "Array", {}});
-    r.byteCls = findClass({"System", "Byte", {}});
-    r.unityTex = findClass({"UnityEngine", "Texture2D", {}});
-    r.gameTex = findClass({"Microsoft.Xna.Framework.Graphics", "Texture2D", {}});
-    r.localizedTextCls = findClass({"Terraria.Localization", "LocalizedText", {}});
+    static std::once_flag once;
+    // call_once: a flag tried sozinha expunha um Refs meio-resolvido para
+    // outra thread que chamasse refs() durante a resolucao.
+    std::call_once(once, [&] {
+        r.tried = true;
+        using namespace il2cpp;
+        auto& a = api();
+        auto sig = [](Il2CppClass* c, const char* s) -> const MethodInfo* {
+            return c ? findMethodBySignature(c, parseSignature(s)) : nullptr;
+        };
+        Il2CppClass* conv = findClass({"UnityEngine", "ImageConversion", {}});
+        Il2CppClass* unityTexBase = findClass({"UnityEngine", "Texture", {}});
+        Il2CppClass* textures = findClass({"Terraria.GameContent", "TextureAssets", {}});
+        Il2CppClass* language = findClass({"Terraria.Localization", "Language", {}});
+        Il2CppClass* culture = findClass({"Terraria.Localization", "GameCulture", {}});
+        Il2CppClass* array = findClass({"System", "Array", {}});
+        r.byteCls = findClass({"System", "Byte", {}});
+        r.unityTex = findClass({"UnityEngine", "Texture2D", {}});
+        r.gameTex = findClass({"Microsoft.Xna.Framework.Graphics", "Texture2D", {}});
+        r.localizedTextCls = findClass({"Terraria.Localization", "LocalizedText", {}});
 
-    Il2CppObject* items = nullptr;
-    if (FieldInfo* f = textures ? findField(textures, "Item") : nullptr) a.field_static_get_value(f, &items);
-    if (items) r.assetCls = a.class_get_element_class(a.object_get_class(items));
-    r.valueOffset = r.assetCls ? fieldOffset(r.assetCls, "Value") : -1;
-    r.nameOffset = r.assetCls ? fieldOffset(r.assetCls, "<Name>k__BackingField") : -1;
-    r.sourceOffset = r.assetCls ? fieldOffset(r.assetCls, "<Source>k__BackingField") : -1;
-    r.stateOffset = r.assetCls ? fieldOffset(r.assetCls, "<State>k__BackingField") : -1;
-    r.disposedOffset = r.assetCls ? fieldOffset(r.assetCls, "<IsDisposed>k__BackingField") : -1;
-    r.assetLoad = r.assetCls ? a.class_get_method_from_name(r.assetCls, "ActionUnityLoad", 0) : nullptr;
-    r.widthOffset = r.gameTex ? fieldOffset(r.gameTex, "Width") : -1;
-    r.heightOffset = r.gameTex ? fieldOffset(r.gameTex, "Height") : -1;
-    r.unityOffset = r.gameTex ? fieldOffset(r.gameTex, "_unityTexture") : -1;
-    r.destroy = sig(findClass({"UnityEngine", "Object", {}}), "void Destroy(Object obj)");
-    r.unityCtor = sig(r.unityTex, "void .ctor(int width, int height)");
-    r.unityCtorNoMips = sig(r.unityTex, "void .ctor(int width, int height, TextureFormat textureFormat, bool mipChain)");
-    r.loadImage = sig(conv, "bool LoadImage(Texture2D tex, byte[] data, bool markNonReadable)");
-    r.writableData = r.unityTex ? a.class_get_method_from_name(r.unityTex, "GetWritableImageData", 1) : nullptr;
-    r.rawDataSize = r.unityTex ? a.class_get_method_from_name(r.unityTex, "GetRawImageDataSize", 0) : nullptr;
-    r.apply = sig(r.unityTex, "void Apply(bool updateMipmaps, bool makeNoLongerReadable)");
-    r.getFormat = r.unityTex ? a.class_get_method_from_name(r.unityTex, "get_format", 0) : nullptr;
-    r.setFilterMode = unityTexBase ? a.class_get_method_from_name(unityTexBase, "set_filterMode", 1) : nullptr;
-    r.setWrapMode = unityTexBase ? a.class_get_method_from_name(unityTexBase, "set_wrapMode", 1) : nullptr;
-    r.getWidth = unityTexBase ? a.class_get_method_from_name(unityTexBase, "get_width", 0) : nullptr;
-    r.getHeight = unityTexBase ? a.class_get_method_from_name(unityTexBase, "get_height", 0) : nullptr;
-    r.gameCtor = sig(r.gameTex, "void .ctor(Texture2D texture)");
-    r.assetCtor = r.assetCls ? a.class_get_method_from_name(r.assetCls, ".ctor", 1) : nullptr;
-    r.assetSubmit = r.assetCls ? a.class_get_method_from_name(r.assetCls, "SubmitLoadedContent", 2) : nullptr;
-    r.localizedTextCtor = sig(r.localizedTextCls, "void .ctor(string key, string text)");
-    r.activeCulture = language ? a.class_get_method_from_name(language, "get_ActiveCulture", 0) : nullptr;
-    r.cultureName = culture ? a.class_get_method_from_name(culture, "get_Name", 0) : nullptr;
-    r.arraySet = sig(array, "void SetValue(object value, int index)");
+        Il2CppObject* items = nullptr;
+        if (FieldInfo* f = textures ? findField(textures, "Item") : nullptr) a.field_static_get_value(f, &items);
+        if (items) r.assetCls = a.class_get_element_class(a.object_get_class(items));
+        r.valueOffset = r.assetCls ? fieldOffset(r.assetCls, "Value") : -1;
+        r.nameOffset = r.assetCls ? fieldOffset(r.assetCls, "<Name>k__BackingField") : -1;
+        r.sourceOffset = r.assetCls ? fieldOffset(r.assetCls, "<Source>k__BackingField") : -1;
+        r.stateOffset = r.assetCls ? fieldOffset(r.assetCls, "<State>k__BackingField") : -1;
+        r.disposedOffset = r.assetCls ? fieldOffset(r.assetCls, "<IsDisposed>k__BackingField") : -1;
+        r.assetLoad = r.assetCls ? a.class_get_method_from_name(r.assetCls, "ActionUnityLoad", 0) : nullptr;
+        r.widthOffset = r.gameTex ? fieldOffset(r.gameTex, "Width") : -1;
+        r.heightOffset = r.gameTex ? fieldOffset(r.gameTex, "Height") : -1;
+        r.unityOffset = r.gameTex ? fieldOffset(r.gameTex, "_unityTexture") : -1;
+        r.destroy = sig(findClass({"UnityEngine", "Object", {}}), "void Destroy(Object obj)");
+        r.unityCtor = sig(r.unityTex, "void .ctor(int width, int height)");
+        r.unityCtorNoMips = sig(r.unityTex, "void .ctor(int width, int height, TextureFormat textureFormat, bool mipChain)");
+        r.loadImage = sig(conv, "bool LoadImage(Texture2D tex, byte[] data, bool markNonReadable)");
+        r.writableData = r.unityTex ? a.class_get_method_from_name(r.unityTex, "GetWritableImageData", 1) : nullptr;
+        r.rawDataSize = r.unityTex ? a.class_get_method_from_name(r.unityTex, "GetRawImageDataSize", 0) : nullptr;
+        r.apply = sig(r.unityTex, "void Apply(bool updateMipmaps, bool makeNoLongerReadable)");
+        r.getFormat = r.unityTex ? a.class_get_method_from_name(r.unityTex, "get_format", 0) : nullptr;
+        r.setFilterMode = unityTexBase ? a.class_get_method_from_name(unityTexBase, "set_filterMode", 1) : nullptr;
+        r.setWrapMode = unityTexBase ? a.class_get_method_from_name(unityTexBase, "set_wrapMode", 1) : nullptr;
+        r.getWidth = unityTexBase ? a.class_get_method_from_name(unityTexBase, "get_width", 0) : nullptr;
+        r.getHeight = unityTexBase ? a.class_get_method_from_name(unityTexBase, "get_height", 0) : nullptr;
+        r.gameCtor = sig(r.gameTex, "void .ctor(Texture2D texture)");
+        r.assetCtor = r.assetCls ? a.class_get_method_from_name(r.assetCls, ".ctor", 1) : nullptr;
+        r.assetSubmit = r.assetCls ? a.class_get_method_from_name(r.assetCls, "SubmitLoadedContent", 2) : nullptr;
+        r.localizedTextCtor = sig(r.localizedTextCls, "void .ctor(string key, string text)");
+        r.activeCulture = language ? a.class_get_method_from_name(language, "get_ActiveCulture", 0) : nullptr;
+        r.cultureName = culture ? a.class_get_method_from_name(culture, "get_Name", 0) : nullptr;
+        r.arraySet = sig(array, "void SetValue(object value, int index)");
 
-    r.ok = r.byteCls && r.unityTex && r.gameTex && r.assetCls && r.localizedTextCls && r.unityCtor &&
-           r.loadImage && r.gameCtor && r.assetCtor && r.assetSubmit && r.localizedTextCtor &&
-           r.arraySet && a.array_new;
-    if (!r.ok) {
-        BL_ERROR("mod content: references missing (Asset<Texture2D>=%p LoadImage=%p "
-                 "LocalizedText.ctor=%p SetValue=%p)", (void*)r.assetCls, (void*)r.loadImage,
-                 (void*)r.localizedTextCtor, (void*)r.arraySet);
-    }
+        r.ok = r.byteCls && r.unityTex && r.gameTex && r.assetCls && r.localizedTextCls && r.unityCtor &&
+               r.loadImage && r.gameCtor && r.assetCtor && r.assetSubmit && r.localizedTextCtor &&
+               r.arraySet && a.array_new;
+        if (!r.ok) {
+            BL_ERROR("mod content: references missing (Asset<Texture2D>=%p LoadImage=%p "
+                     "LocalizedText.ctor=%p SetValue=%p)", (void*)r.assetCls, (void*)r.loadImage,
+                     (void*)r.localizedTextCtor, (void*)r.arraySet);
+        }
+    });
     return r;
 }
 
 bool invoke(const MethodInfo* m, void* self, void** args, const char* what,
             Il2CppObject** ret = nullptr) {
+    if (!m) {
+        BL_ERROR("mod content: %s not resolved (null MethodInfo); call skipped", what);
+        return false;
+    }
     Il2CppObject* exc = nullptr;
     Il2CppObject* r = il2cpp::api().runtime_invoke(m, self, args, &exc);
     if (exc) {
@@ -659,35 +668,35 @@ namespace {
 
 const MethodInfo* requestTextureMethod(Il2CppClass* repository) {
     static const MethodInfo* inflated = nullptr;
-    static bool tried = false;
-    if (tried) return inflated;
-    tried = true;
-    auto& a = il2cpp::api();
-    Il2CppClass* texture = il2cpp::findClass({"Microsoft.Xna.Framework.Graphics", "Texture2D", {}});
-    Il2CppClass* type = il2cpp::findClass({"System", "Type", {}});
-    Il2CppClass* methodInfo = il2cpp::findClass({"System.Reflection", "MethodInfo", {}});
-    const MethodInfo* generic = repository ? a.class_get_method_from_name(repository, "Request", 2) : nullptr;
-    const MethodInfo* make = methodInfo ? a.class_get_method_from_name(methodInfo, "MakeGenericMethod", 1) : nullptr;
-    if (!texture || !type || !generic || !make || !a.method_get_object || !a.method_get_from_reflection || !a.type_get_object) {
-        BL_ERROR("vanilla texture: Request<Texture2D> indisponivel (Request=%p MakeGenericMethod=%p)",
-                 (void*)generic, (void*)make);
-        return nullptr;
-    }
-    Il2CppObject* reflected = a.method_get_object(generic, repository);
-    Il2CppArray* args = a.array_new(type, 1);
-    if (!reflected || !args) return nullptr;
-    Il2CppObject* textureType = a.type_get_object(a.class_get_type(texture));
-    a.gc_wbarrier_set_field(reinterpret_cast<Il2CppObject*>(args), static_cast<void**>(arrayData(args)), textureType);
-    void* params[1] = {args};
-    Il2CppObject* exc = nullptr;
-    const MethodInfo* virt = a.class_get_method_from_name(a.object_get_class(reflected), "MakeGenericMethod", 1);
-    if (!virt) virt = make;
-    Il2CppObject* made = a.runtime_invoke(virt, reflected, params, &exc);
-    if (exc || !made) {
-        BL_ERROR("vanilla texture: MakeGenericMethod(Texture2D) threw");
-        return nullptr;
-    }
-    inflated = a.method_get_from_reflection(made);
+    static std::once_flag once;
+    std::call_once(once, [&] {
+        auto& a = il2cpp::api();
+        Il2CppClass* texture = il2cpp::findClass({"Microsoft.Xna.Framework.Graphics", "Texture2D", {}});
+        Il2CppClass* type = il2cpp::findClass({"System", "Type", {}});
+        Il2CppClass* methodInfo = il2cpp::findClass({"System.Reflection", "MethodInfo", {}});
+        const MethodInfo* generic = repository ? a.class_get_method_from_name(repository, "Request", 2) : nullptr;
+        const MethodInfo* make = methodInfo ? a.class_get_method_from_name(methodInfo, "MakeGenericMethod", 1) : nullptr;
+        if (!texture || !type || !generic || !make || !a.method_get_object || !a.method_get_from_reflection || !a.type_get_object) {
+            BL_ERROR("vanilla texture: Request<Texture2D> indisponivel (Request=%p MakeGenericMethod=%p)",
+                     (void*)generic, (void*)make);
+            return;
+        }
+        Il2CppObject* reflected = a.method_get_object(generic, repository);
+        Il2CppArray* args = a.array_new(type, 1);
+        if (!reflected || !args) return;
+        Il2CppObject* textureType = a.type_get_object(a.class_get_type(texture));
+        a.gc_wbarrier_set_field(reinterpret_cast<Il2CppObject*>(args), static_cast<void**>(arrayData(args)), textureType);
+        void* params[1] = {args};
+        Il2CppObject* exc = nullptr;
+        const MethodInfo* virt = a.class_get_method_from_name(a.object_get_class(reflected), "MakeGenericMethod", 1);
+        if (!virt) virt = make;
+        Il2CppObject* made = a.runtime_invoke(virt, reflected, params, &exc);
+        if (exc || !made) {
+            BL_ERROR("vanilla texture: MakeGenericMethod(Texture2D) threw");
+            return;
+        }
+        inflated = a.method_get_from_reflection(made);
+    });
     return inflated;
 }
 

@@ -1078,6 +1078,10 @@ void clearHostiles() {
 constexpr int32_t kInvasionLife = 200;
 
 bool invokeStatic(const MethodInfo* method, void** args, const char* name) {
+    if (!method) {
+        BL_ERROR("powers: %s not resolved (null MethodInfo); call skipped", name);
+        return false;
+    }
     Il2CppObject* exc = nullptr;
     il2cpp::api().runtime_invoke(method, nullptr, args, &exc);
     if (exc) BL_ERROR("powers: %s threw an exception", name);

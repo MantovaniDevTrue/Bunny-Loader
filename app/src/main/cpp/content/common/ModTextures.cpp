@@ -195,12 +195,22 @@ std::string assetKey(const std::string& file, const std::string& name) { return 
 Il2CppObject* assetFor(std::unique_lock<std::mutex>& lock, Il2CppObject* texture, const std::string& file,
                        const std::string& name) {
     auto& a = il2cpp::api();
+    if (!texture) return nullptr;
+    const std::string key = assetKey(file, name);
+    // Cache primeiro, ainda sob o mutex: embrulhar antes de consultar criava um
+    // Asset descartável a cada chamada e abria janela para outra thread tocar a
+    // mesma entrada (handle liberado ainda em uso) durante a chamada ao IL2CPP.
+    auto it = g_assets.find(key);
+    if (it != g_assets.end()) {
+        if (Il2CppObject* existing = a.gchandle_get_target(it->second)) return existing;
+        a.gchandle_free(it->second);
+        g_assets.erase(it);
+    }
     lock.unlock();
     Il2CppObject* asset = wrapTextureAsset(texture, name);
     lock.lock();
     if (!asset) return nullptr;
-    const std::string key = assetKey(file, name);
-    auto it = g_assets.find(key);
+    it = g_assets.find(key);
     if (it != g_assets.end()) {
         if (Il2CppObject* existing = a.gchandle_get_target(it->second)) return existing;
         a.gchandle_free(it->second);
