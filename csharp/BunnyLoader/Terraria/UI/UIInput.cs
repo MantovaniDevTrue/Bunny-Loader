@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using BunnyLoader;
 using Microsoft.Xna.Framework;
 using Terraria.ModLoader.Core;
 
@@ -42,6 +43,8 @@ internal static class UIInput
     static readonly List<UserInterface> registering = new();
     static bool hooked;
     static long blockUntil;
+    static bool blocking;
+    static bool loggedBlock;
 
     internal static int Sequence { get; private set; }
 
@@ -72,7 +75,131 @@ internal static class UIInput
     {
         if (hooked) return;
         hooked = true;
-        ItemHooks.Once("UIInput", () => On_Main.DrawInterface += DrawInterface);
+        ItemHooks.Once("UIInput", () =>
+        {
+            On_Main.DrawInterface += DrawInterface;
+            On_GUIVirtualInputController.Update += VirtualControllerUpdate;
+            On_GUIVirtualInputController.UpdateMovementAxis += MovementAxis;
+            On_GUIVirtualInputController.UpdateFireAxis += FireAxis;
+            On_GUIVirtualInputController.HandleTouchCursorDown += TouchCursorDown;
+            On_GUIVirtualInputController.UpdateCursor += CursorDispatch;
+            On_GUIVirtualInputController.SecondaryUpdateCursor += SecondaryCursorDispatch;
+            On_GUIVirtualInputController.UpdateCursorMovement += CursorMovement;
+            On_GUIVirtualInputController.FilterFireAxis += FilterFire;
+            On_GUIVirtualInputController.UpdateCursorButtonControl += ButtonControl;
+            On_GUIVirtualInputController.UpdateCursorSecondaryButtonControl += SecondaryButtonControl;
+            On_GUIVirtualInputController.UpdateCursorGroupControl += GroupControl;
+            On_GUIVirtualInputController.UpdateExpandedCursorGroupControl += ExpandedGroupControl;
+        });
+    }
+
+    // The native move/aim/jump buttons are driven by the virtual input
+    // controller, not by GUI input regions: a full-screen region alone
+    // never stops them. While a block is active, zero both axes, drop button
+    // presses and invalidate in-flight touches, but let the rest of the
+    // controller update run so the UI cursor/mouse keeps working and the
+    // close button stays clickable.
+    static void MovementAxis(On_GUIVirtualInputController.orig_UpdateMovementAxis orig, GUIVirtualInputController self, Vector2 rawAxis) =>
+        orig(self, BlockActive ? Vector2.Zero : rawAxis);
+
+    static void FireAxis(On_GUIVirtualInputController.orig_UpdateFireAxis orig, GUIVirtualInputController self, Vector2 rawAxis) =>
+        orig(self, BlockActive ? Vector2.Zero : rawAxis);
+
+    static void TouchCursorDown(On_GUIVirtualInputController.orig_HandleTouchCursorDown orig, GUIVirtualInputController self, int slot, Vector2 cursorUIPosition, Cursor cursor)
+    {
+        if (!BlockActive) orig(self, slot, cursorUIPosition, cursor);
+    }
+
+    // Aim/fire ball and inventory button are dispatched per cursor inside
+    // the controller update, before any post-update cleanup could run.
+    // Dropping the dispatch stops them at the source; the UI click reads
+    // Main.mouseLeft, not this dispatch, so the close button stays clickable.
+    static void CursorDispatch(On_GUIVirtualInputController.orig_UpdateCursor orig, GUIVirtualInputController self, Cursor cursor)
+    {
+        if (!BlockActive) orig(self, cursor);
+    }
+
+    static void SecondaryCursorDispatch(On_GUIVirtualInputController.orig_SecondaryUpdateCursor orig, GUIVirtualInputController self, Cursor cursor)
+    {
+        if (!BlockActive) orig(self, cursor);
+    }
+
+    static bool ButtonAllowed(VirtualControlsHardwareConfigurationMapping_Layout.ContolType action, Vector2 cursorUIPosition) =>
+        !BlockActive;
+
+    static void ButtonControl(On_GUIVirtualInputController.orig_UpdateCursorButtonControl orig, GUIVirtualInputController self, Vector2 cursorUIPosition, Cursor cursor, int slot, VirtualControlsHardwareConfigurationMapping_Layout.ContolType action, VirtualControlsHardwareConfigurationMapping_Layout slotConfig, bool expanded, ref float expandedSize)
+    {
+        if (ButtonAllowed(action, cursorUIPosition)) orig(self, cursorUIPosition, cursor, slot, action, slotConfig, expanded, ref expandedSize);
+    }
+
+    static void SecondaryButtonControl(On_GUIVirtualInputController.orig_UpdateCursorSecondaryButtonControl orig, GUIVirtualInputController self, Vector2 cursorUIPosition, Cursor cursor, int slot, VirtualControlsHardwareConfigurationMapping_Layout.ContolType action, VirtualControlsHardwareConfigurationMapping_Layout slotConfig, bool expanded, ref float expandedSize)
+    {
+        if (ButtonAllowed(action, cursorUIPosition)) orig(self, cursorUIPosition, cursor, slot, action, slotConfig, expanded, ref expandedSize);
+    }
+
+    static void GroupControl(On_GUIVirtualInputController.orig_UpdateCursorGroupControl orig, GUIVirtualInputController self, Vector2 cursorUIPosition, Cursor cursor, int slot, VirtualControlsBinding_Layout binding, VirtualControlsHardwareConfigurationMapping_Layout slotConfig, bool expanded, ref float expandedSize)
+    {
+        if (!BlockActive) orig(self, cursorUIPosition, cursor, slot, binding, slotConfig, expanded, ref expandedSize);
+    }
+
+    static void ExpandedGroupControl(On_GUIVirtualInputController.orig_UpdateExpandedCursorGroupControl orig, GUIVirtualInputController self, Vector2 cursorUIPosition, Cursor cursor, int slot, VirtualControlsBinding_Layout binding, VirtualControlsHardwareConfigurationMapping_Layout slotConfig, bool expanded, ref float expandedSize)
+    {
+        if (!BlockActive) orig(self, cursorUIPosition, cursor, slot, binding, slotConfig, expanded, ref expandedSize);
+    }
+
+    static void CursorMovement(On_GUIVirtualInputController.orig_UpdateCursorMovement orig, GUIVirtualInputController self)
+    {
+        if (!BlockActive) orig(self);
+    }
+
+    static Vector2 FilterFire(On_GUIVirtualInputController.orig_FilterFireAxis orig, GUIVirtualInputController self, Vector2 fireAxis) =>
+        BlockActive ? Vector2.Zero : orig(self, fireAxis);
+
+    static void VirtualControllerUpdate(On_GUIVirtualInputController.orig_Update orig, GUIVirtualInputController self, float elapsedTime)
+    {
+        bool inventoryBefore = Main.playerInventory;
+        orig(self, elapsedTime);
+        if (!BlockActive)
+        {
+            blocking = false;
+            return;
+        }
+        try
+        {
+            // Revert an inventory toggle applied inside orig, and scrub
+            // any sustained fire state left behind.
+            Main.playerInventory = inventoryBefore;
+            Player local = Main.LocalPlayer;
+            if (!local.IsNull) local.mouseInterface = true;
+            if (!self.IsNull)
+            {
+                self.InvalidateAllTouches();
+                ClearPressed(self.Pressed);
+                ClearPressed(self.WasPressed);
+                self.fireAxis = Vector2.Zero;
+                self.lastFireAxisRaw = Vector2.Zero;
+                self.grappleAxis = Vector2.Zero;
+                self.fireAxisActive = self.fireAxisFiring = self.fireButtonFiring = false;
+                self.wasFireAxisActive = self.wasFireButtonFiring = false;
+                self.grappleAxisActive = self.grappleAxisPressed = self.grappleFired = false;
+                self.UseButtonPressed = self.InventoryToggle = self.anyActive = false;
+                self.pulseLeft = self.pulseRight = false;
+                self.pulseLeftTime = self.pulseRightTime = 0;
+            }
+        }
+        catch (Exception e) { ItemHooks.Report("TouchControls (block)", e); }
+        if (!blocking && !loggedBlock)
+        {
+            loggedBlock = true;
+            Log.Info("touch controls: blocked by mod UI (BlockGameTouchControls)");
+        }
+        blocking = true;
+    }
+
+    static void ClearPressed(BunnyLoader.Interop.GameArray<bool> pressed)
+    {
+        if (pressed.IsNull) return;
+        for (int i = 0; i < pressed.Length; i++) pressed[i] = false;
     }
 
     internal static Saved Push(Touch touch)
