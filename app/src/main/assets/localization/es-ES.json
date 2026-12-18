@@ -442,7 +442,7 @@
   "ModpackLegacy": "%1$s uses the legacy format and cannot be turned on",
   "ModpackCatalogOlder": "%1$s in the catalog is version %2$s, the modpack asks for %3$s or newer",
   "ModpackEmbeddedBad": "Paquete incrustado inválido: %1$s (se omite, el resto se aplica)",
-  "ModpackDllOnly": "Solo DLL, sin fuente: %1$s puede no cargar en esta bench",
+  "ModpackDllOnly": "Solo DLL, sin fuente: %1$s puede no cargar en este loader",
   "ModpackDownloading": "Downloading %1$s… %2$s%%",
   "ModpackInstalling": "Instalando %1$s…",
   "ModpackFailedItems": "Modpack aplicado, pero no se pudo instalar/descargar: %1$s",

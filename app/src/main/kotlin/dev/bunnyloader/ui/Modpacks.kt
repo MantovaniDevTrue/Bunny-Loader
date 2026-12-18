@@ -17,7 +17,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -429,7 +428,7 @@ fun ModpacksDialog(shell: Shell, onDismiss: () -> Unit) {
                     PixelText(tr("ModpackTurnOn", name), size = Ts.Small, color = Bl.DragBorder)
                 }
                 for (name in preview.turnOff) {
-                    PixelText(tr("ModpackTurnOff", name), size = Ts.Small, color = Color(0xFFFF7A72))
+                    PixelText(tr("ModpackTurnOff", name), size = Ts.Small, color = Bl.TurnOffText)
                 }
                 for (warning in preview.warnings) {
                     PixelText(warning.text, size = Ts.Small, color = when (warning.kind) {
