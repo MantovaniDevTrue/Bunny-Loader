@@ -463,5 +463,13 @@
   "ModpackSelectedCount": "Đã chọn %1$s",
   "DeleteModpacksConfirm": "Xóa %1$s modpack? Không thể hoàn tác.",
   "ModpacksDeleted": "Đã xóa %1$s modpack.",
-  "ModpackDeleteFailed": "Không xóa được modpack."
+  "ModpackDeleteFailed": "Không xóa được modpack.",
+  "ModpackExport": "Export",
+  "ModpackImport": "Import .blpack",
+  "ModpackExported": "Modpack \"%1$s\" exported.",
+  "ModpackImported": "Modpack \"%1$s\" imported.",
+  "ModpackDownload": "Download and turn on: %1$s",
+  "ModpackDownloadFailed": "Modpack applied, but could not download: %1$s",
+  "ModpackInstall": "Cài từ tệp và bật: %1$s",
+  "ModpackUpdate": "Cập nhật từ tệp và bật: %1$s"
 }

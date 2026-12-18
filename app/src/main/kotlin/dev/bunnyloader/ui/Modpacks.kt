@@ -1,6 +1,8 @@
 package dev.bunnyloader.ui
 
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -395,6 +397,31 @@ fun ModpacksDialog(shell: Shell, onDismiss: () -> Unit) {
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
     val preview = previewOf?.let { previewModpack(it, shell.packages, shell.enabled, shell.remote) }
+    var exporting by remember { mutableStateOf<Modpack?>(null) }
+    val exporter = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(BLPACK_MIME)
+    ) { uri ->
+        val pack = exporting; exporting = null
+        if (uri != null && pack != null) {
+            aviso = shell.exportModpack(pack, uri).fold(
+                onSuccess = { tr("ModpackExported", pack.name) },
+                onFailure = { tr("Failed", it.message) },
+            )
+        }
+    }
+    val importer = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            shell.importModpack(uri).fold(
+                onSuccess = { pack ->
+                    aviso = tr("ModpackImported", pack.name)
+                    previewOf = pack
+                },
+                onFailure = { aviso = tr((it as? BlpackException)?.key ?: "ModpackInvalid") },
+            )
+        }
+    }
     remember { shell.refreshRemote(); true }
     PixelDialog(tr("Modpacks"), onDismiss) {
         Column(
@@ -415,6 +442,9 @@ fun ModpacksDialog(shell: Shell, onDismiss: () -> Unit) {
                         cursorBrush = SolidColor(Bl.PressedText), modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                PixelButton(tr("ModpackImport"), {
+                    importer.launch(arrayOf("*/*"))
+                }, Modifier.fillMaxWidth(), fontSize = Ts.Body)
                 PixelButton(tr("ModpackSave"), {
                     if (name.isNotBlank()) {
                         shell.saveModpack(name.trim())
@@ -461,8 +491,15 @@ fun ModpacksDialog(shell: Shell, onDismiss: () -> Unit) {
                                 modifier = Modifier.weight(1f))
                         }
                         if (!selecting) {
-                            PixelButton(tr("ModpackApply"), { previewOf = pack },
-                                Modifier.fillMaxWidth(), fontSize = Ts.Body)
+                            Row(Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PixelButton(tr("ModpackExport"), {
+                                    exporting = pack
+                                    exporter.launch(blpackFileName(pack.name))
+                                }, Modifier.weight(1f), fontSize = Ts.Body)
+                                PixelButton(tr("ModpackApply"), { previewOf = pack },
+                                    Modifier.weight(1f), fontSize = Ts.Body)
+                            }
                         }
                     }
                 }
@@ -492,6 +529,13 @@ fun ModpacksDialog(shell: Shell, onDismiss: () -> Unit) {
                 PixelText(tr("ModpackPreview", previewOf!!.name), size = Ts.Body, color = Bl.PressedText)
                 for (name in preview.turnOn) {
                     PixelText(tr("ModpackTurnOn", name), size = Ts.Small, color = Bl.DragBorder)
+                }
+                for (name in preview.install) PixelText(tr("ModpackInstall", name),
+                    size = Ts.Small, color = Bl.DragBorder)
+                for (name in preview.update) PixelText(tr("ModpackUpdate", name),
+                    size = Ts.Small, color = Bl.DragBorder)
+                for (name in preview.download) {
+                    PixelText(tr("ModpackDownload", name), size = Ts.Small, color = Bl.DragBorder)
                 }
                 for (name in preview.turnOff) {
                     PixelText(tr("ModpackTurnOff", name), size = Ts.Small, color = Color(0xFFFF7A72))

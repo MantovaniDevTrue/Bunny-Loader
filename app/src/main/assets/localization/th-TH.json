@@ -463,5 +463,13 @@
   "ModpackSelectedCount": "เลือกแล้ว %1$s",
   "DeleteModpacksConfirm": "ลบมอดแพ็ก %1$s รายการ? ย้อนกลับไม่ได้",
   "ModpacksDeleted": "ลบมอดแพ็กแล้ว %1$s รายการ",
-  "ModpackDeleteFailed": "ลบมอดแพ็กไม่สำเร็จ"
+  "ModpackDeleteFailed": "ลบมอดแพ็กไม่สำเร็จ",
+  "ModpackExport": "Export",
+  "ModpackImport": "Import .blpack",
+  "ModpackExported": "Modpack \"%1$s\" exported.",
+  "ModpackImported": "Modpack \"%1$s\" imported.",
+  "ModpackDownload": "Download and turn on: %1$s",
+  "ModpackDownloadFailed": "Modpack applied, but could not download: %1$s",
+  "ModpackInstall": "ติดตั้งจากไฟล์และเปิด: %1$s",
+  "ModpackUpdate": "อัปเดตจากไฟล์และเปิด: %1$s"
 }

@@ -188,4 +188,18 @@ class ModpackBlpackTest {
         assertEquals(listOf(pack.name), store.list().map { it.name })
     }
 
+
+    @Test fun exportMimeKeepsBlpackExtension() {
+        // "application/zip" fazia o Android acrescentar ".zip" ao nome.
+        assertEquals("application/octet-stream", BLPACK_MIME)
+        assertTrue(blpackFileName("Meu Pack").endsWith(".blpack"))
+    }
+
+
+    @Test fun fileNameIsAsciiSafe() {
+        assertEquals("Meu-Pack.blpack", blpackFileName("Meu Pack!"))
+        assertEquals("Acao.blpack", blpackFileName("Ação"))
+        assertEquals("modpack.blpack", blpackFileName("!!!"))
+    }
+
 }
