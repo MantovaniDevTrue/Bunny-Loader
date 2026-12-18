@@ -15,6 +15,9 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.io.File
+import dev.bunnyloader.mods.Catalog
+import dev.bunnyloader.mods.PackType
+import dev.bunnyloader.mods.compareVersions
 
 /** Um item do manifesto: mod ou resource pack, identificado pelo uid. */
 data class ModpackItem(val uid: String, val name: String, val version: String, val kind: String)
@@ -277,3 +280,72 @@ fun parseBlpackContainer(file: File, destDir: File): Modpack {
 }
 
 /** Fotografa o conjunto ativo atual (mods + resource packs) como modpack. */
+
+fun snapshotModpack(name: String, packages: List<Catalog.Entry>, enabled: Set<String>): Modpack =
+    Modpack(name, packages.filter { it.uid in enabled }.map { e ->
+        val kind = if (PackType.MOD in e.manifest.packTypes) "mod"
+            else e.manifest.packTypes.joinToString("+") { it.name.lowercase() }
+        ModpackItem(e.uid, e.manifest.name, e.manifest.version, kind)
+    })
+
+/** O que aplicar um modpack faria, para mostrar antes de confirmar. */
+enum class ModpackWarningKind { MISSING, OLDER }
+data class ModpackWarning(val text: String, val kind: ModpackWarningKind)
+data class ModpackPreview(
+    val turnOn: List<String>, val turnOff: List<String>,
+    val download: List<String>, val warnings: List<ModpackWarning>,
+    val install: List<String> = emptyList(), val update: List<String> = emptyList(),
+)
+
+fun previewModpack(
+    pack: Modpack, packages: List<Catalog.Entry>, enabled: Set<String>,
+    remote: List<Catalog.Entry> = emptyList(),
+): ModpackPreview {
+    val byUid = packages.associateBy { it.uid }
+    val remoteByUid = remote.filter { it.remote != null && !it.manifest.isOutdated }
+        .associateBy { it.uid }
+    val warnings = mutableListOf<ModpackWarning>()
+    val download = mutableListOf<String>()
+    val install = mutableListOf<String>()
+    val update = mutableListOf<String>()
+    for (name in pack.badEmbedded)
+        warnings += ModpackWarning(tr("ModpackEmbeddedBad", name), ModpackWarningKind.MISSING)
+    for (name in pack.dllOnlyEmbedded)
+        warnings += ModpackWarning(tr("ModpackDllOnly", name), ModpackWarningKind.OLDER)
+    for (item in pack.items) {
+        val installed = byUid[item.uid]
+        val inCatalog = remoteByUid[item.uid]
+        val embeddedVersion = pack.embeddedVersions[item.uid]
+        when {
+            embeddedVersion != null && installed == null -> install += item.name
+            embeddedVersion != null && installed != null &&
+                compareVersions(embeddedVersion, installed.manifest.version) > 0 ->
+                update += item.name
+            installed == null && inCatalog != null -> {
+                download += item.name
+                if (compareVersions(inCatalog.manifest.version, item.version) < 0) {
+                    warnings += ModpackWarning(tr("ModpackCatalogOlder", item.name,
+                        inCatalog.manifest.version, item.version), ModpackWarningKind.OLDER)
+                }
+            }
+            installed == null -> warnings += ModpackWarning(tr("ModpackMissing", item.name), ModpackWarningKind.MISSING)
+            installed.manifest.isOutdated -> warnings += ModpackWarning(tr("ModpackLegacy", item.name), ModpackWarningKind.OLDER)
+            compareVersions(installed.manifest.version, item.version) < 0 ->
+                warnings += ModpackWarning(tr("ModpackOlder", item.name,
+                    installed.manifest.version, item.version), ModpackWarningKind.OLDER)
+        }
+    }
+    val nameOf = { uid: String -> byUid[uid]?.manifest?.name ?: uid }
+    return ModpackPreview(
+        turnOn = pack.uids.filter {
+            it in byUid && it !in enabled && !byUid.getValue(it).manifest.isOutdated
+        }.map(nameOf).filter { it !in update },
+        turnOff = enabled.filter { it !in pack.uids }.map(nameOf),
+        download = download,
+        warnings = warnings,
+        install = install,
+        update = update,
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
