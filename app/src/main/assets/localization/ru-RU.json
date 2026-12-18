@@ -459,5 +459,9 @@
   "ModpackTurnOn": "Turn on: %1$s",
   "ModpackTurnOff": "Turn off: %1$s",
   "ModpackConfirm": "Apply",
-  "ModpackApplied": "Modpack \"%1$s\" applied."
+  "ModpackApplied": "Modpack \"%1$s\" applied.",
+  "ModpackSelectedCount": "Выбрано: %1$s",
+  "DeleteModpacksConfirm": "Удалить модпаки (%1$s)? Это нельзя отменить.",
+  "ModpacksDeleted": "Удалено модпаков: %1$s.",
+  "ModpackDeleteFailed": "Не удалось удалить модпаки."
 }

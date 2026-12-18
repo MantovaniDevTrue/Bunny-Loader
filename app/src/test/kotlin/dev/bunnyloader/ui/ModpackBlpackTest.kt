@@ -148,4 +148,44 @@ class ModpackBlpackTest {
         }
         assertEquals("ModpackInvalid", e.key)
     }
+
+    private fun storeWith(vararg names: String): Pair<ModpackStore, File> {
+        val file = Files.createTempFile("modpacks", ".json").toFile()
+        val store = ModpackStore(file)
+        for (name in names) store.save(Modpack(name, pack.items))
+        return store to file
+    }
+
+    @Test fun deleteOneAndSeveral() {
+        val (store, _) = storeWith("a", "b", "c")
+        assertEquals(1, store.delete(setOf("b")))
+        assertEquals(listOf("a", "c"), store.list().map { it.name })
+        assertEquals(2, store.delete(setOf("a", "c", "missing")))
+        assertEquals(emptyList<Modpack>(), store.list())
+        assertEquals(0, store.delete(setOf("a")))
+    }
+
+    @Test fun deleteKeepsPreviousUnlessItWasDeleted() {
+        val (store, _) = storeWith("a", "b")
+        store.savePrevious(Modpack("a", pack.items))
+        store.delete(setOf("b")); assertEquals("a", store.previous()?.name)
+        store.delete(setOf("a")); assertEquals(null, store.previous())
+    }
+
+    @Test fun storeIsPrettyAndReadsLegacy() {
+        val (store, file) = storeWith("a")
+        assertTrue(file.readText().startsWith("{\n  \"packs\": ["))
+        file.writeText("{\"packs\":[{\"name\":\"old\",\"items\":[]}]}")
+        assertEquals(listOf("old"), store.list().map { it.name })
+    }
+
+    @Test fun corruptStoreIsSafe() {
+        val file = Files.createTempFile("modpacks", ".json").toFile()
+        file.writeText("{not json")
+        val store = ModpackStore(file)
+        assertEquals(emptyList<Modpack>(), store.list())
+        assertEquals(0, store.delete(setOf("a"))); store.save(pack)
+        assertEquals(listOf(pack.name), store.list().map { it.name })
+    }
+
 }

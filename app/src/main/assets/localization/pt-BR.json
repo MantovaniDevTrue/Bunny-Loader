@@ -459,5 +459,9 @@
   "ModpackTurnOn": "Ligar: %1$s",
   "ModpackTurnOff": "Desligar: %1$s",
   "ModpackConfirm": "Aplicar",
-  "ModpackApplied": "Modpack \"%1$s\" aplicado."
+  "ModpackApplied": "Modpack \"%1$s\" aplicado.",
+  "ModpackSelectedCount": "%1$s selecionados",
+  "DeleteModpacksConfirm": "Excluir %1$s modpacks? Não dá para desfazer.",
+  "ModpacksDeleted": "%1$s modpacks excluídos.",
+  "ModpackDeleteFailed": "Não deu para excluir os modpacks."
 }

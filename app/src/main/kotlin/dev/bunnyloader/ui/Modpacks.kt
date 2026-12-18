@@ -2,6 +2,20 @@ package dev.bunnyloader.ui
 
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -371,11 +385,15 @@ fun previewModpack(
 
 @OptIn(ExperimentalFoundationApi::class)
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ModpacksDialog(shell: Shell, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf("") }
     var previewOf by remember { mutableStateOf<Modpack?>(null) }
     var aviso by remember { mutableStateOf<String?>(null) }
+    var selecting by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(emptySet<String>()) }
+    var confirmDelete by remember { mutableStateOf(false) }
     val preview = previewOf?.let { previewModpack(it, shell.packages, shell.enabled, shell.remote) }
     remember { shell.refreshRemote(); true }
     PixelDialog(tr("Modpacks"), onDismiss) {
@@ -407,15 +425,62 @@ fun ModpacksDialog(shell: Shell, onDismiss: () -> Unit) {
                 if (shell.modpacks.isEmpty()) {
                     PixelText(tr("ModpackEmpty"), size = Ts.Small, color = Bl.TextFaint)
                 }
+                if (selecting) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        PixelText(tr("ModpackSelectedCount", selected.size), size = Ts.Body,
+                            color = Bl.TextFaint, modifier = Modifier.weight(1f))
+                        PixelButton(tr("Cancel"), { selecting = false; selected = emptySet() },
+                            fontSize = Ts.Body)
+                        if (selected.isNotEmpty()) {
+                            PixelButton(tr("Remove"), { confirmDelete = true }, fontSize = Ts.Body)
+                        }
+                    }
+                }
                 for (pack in shell.modpacks) {
+                    val checked = pack.name in selected
                     Column(
-                        Modifier.fillMaxWidth().pixelPanel(fill = Bl.Panel, raised = false)
+                        Modifier.fillMaxWidth()
+                            .then(if (selecting && checked) Modifier.tremble(pack.name) else Modifier)
+                            .pixelPanel(fill = Bl.Panel, raised = false)
+                            .combinedClickable(
+                                onClick = {
+                                    if (selecting) selected =
+                                        if (checked) selected - pack.name else selected + pack.name
+                                },
+                                onLongClick = {
+                                    if (!selecting) { selecting = true; selected = setOf(pack.name) }
+                                },
+                            )
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        PixelText("${pack.name} (${pack.items.size})", size = Ts.Body)
-                        PixelButton(tr("ModpackApply"), { previewOf = pack },
-                            Modifier.fillMaxWidth(), fontSize = Ts.Body)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (selecting) SelectCheckbox(checked)
+                            PixelText("${pack.name} (${pack.items.size})", size = Ts.Body,
+                                modifier = Modifier.weight(1f))
+                        }
+                        if (!selecting) {
+                            PixelButton(tr("ModpackApply"), { previewOf = pack },
+                                Modifier.fillMaxWidth(), fontSize = Ts.Body)
+                        }
+                    }
+                }
+                if (confirmDelete) {
+                    PixelDialog(tr("Remove"), onDismiss = { confirmDelete = false }) {
+                        PixelText(tr("DeleteModpacksConfirm", selected.size),
+                            size = Ts.Body, color = Bl.TextDim)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PixelButton(tr("Cancel"), { confirmDelete = false },
+                                Modifier.weight(1f), fontSize = Ts.Body)
+                            PixelButton(tr("Remove"), {
+                                val removed = shell.deleteModpacks(selected)
+                                aviso = if (removed >= 0) tr("ModpacksDeleted", removed)
+                                    else tr("ModpackDeleteFailed")
+                                selected = emptySet(); selecting = false
+                                confirmDelete = false
+                            }, Modifier.weight(1f), fill = Bl.TitleFill, fontSize = Ts.Body)
+                        }
                     }
                 }
                 shell.previousModpack?.let { previous ->
@@ -456,4 +521,36 @@ fun ModpacksDialog(shell: Shell, onDismiss: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun SelectCheckbox(checked: Boolean) {
+    Box(
+        Modifier.padding(end = 10.dp).size(28.dp)
+            .pixelPanel(fill = if (checked) Bl.TitleFill else Bl.FrameFill, raised = checked),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (checked) {
+            Canvas(Modifier.size(18.dp)) {
+                val points = listOf(
+                    Offset(size.width * 0.12f, size.height * 0.52f),
+                    Offset(size.width * 0.38f, size.height * 0.78f),
+                    Offset(size.width * 0.88f, size.height * 0.22f),
+                )
+                for (i in 0 until points.lastIndex) drawLine(
+                    Bl.PressedText, points[i], points[i + 1], strokeWidth = 4f, cap = StrokeCap.Square)
+            }
+        }
+    }
+}
+
+/** Mesma tremida do item selecionado na PR #29. */
+@Composable
+private fun Modifier.tremble(seed: String): Modifier {
+    val transition = rememberInfiniteTransition(label = "tremble")
+    val phase = (seed.hashCode() and 0xFF) / 255f
+    fun spec(ms: Int) = infiniteRepeatable(tween<Float>(ms, easing = LinearEasing), RepeatMode.Reverse)
+    val dx by transition.animateFloat(-1.5f, 1.5f, spec(90 + (phase * 70).toInt()), label = "trembleX")
+    val dy by transition.animateFloat(1f, -1f, spec(70 + (phase * 90).toInt()), label = "trembleY")
+    return this.offset(x = dx.dp, y = dy.dp)
 }

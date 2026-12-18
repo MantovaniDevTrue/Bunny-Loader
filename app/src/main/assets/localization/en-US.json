@@ -459,5 +459,9 @@
   "ModpackTurnOn": "Turn on: %1$s",
   "ModpackTurnOff": "Turn off: %1$s",
   "ModpackConfirm": "Apply",
-  "ModpackApplied": "Modpack \"%1$s\" applied."
+  "ModpackApplied": "Modpack \"%1$s\" applied.",
+  "ModpackSelectedCount": "%1$s selected",
+  "DeleteModpacksConfirm": "Delete %1$s modpacks? This cannot be undone.",
+  "ModpacksDeleted": "%1$s modpacks deleted.",
+  "ModpackDeleteFailed": "Could not delete the modpacks."
 }

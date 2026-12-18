@@ -459,5 +459,9 @@
   "ModpackTurnOn": "Turn on: %1$s",
   "ModpackTurnOff": "Turn off: %1$s",
   "ModpackConfirm": "Apply",
-  "ModpackApplied": "Modpack \"%1$s\" applied."
+  "ModpackApplied": "Modpack \"%1$s\" applied.",
+  "ModpackSelectedCount": "已选 %1$s 个",
+  "DeleteModpacksConfirm": "删除 %1$s 个整合包？无法撤销。",
+  "ModpacksDeleted": "已删除 %1$s 个整合包。",
+  "ModpackDeleteFailed": "无法删除整合包。"
 }
