@@ -42,6 +42,7 @@ object Bl {
     val TextMuted = Color(0xFF7C85B6)
     val Bad = Color(0xFFE0603F)
     val Good = Color(0xFF3F8F4E)
+    val TurnOffText = Color(0xFFFF7A72)
 
     val EnabledPanel = Color(0xFF2B5A3A)
     val DisabledPanel = Panel
