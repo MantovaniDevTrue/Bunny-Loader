@@ -432,5 +432,8 @@
   "Author": "Autor",
   "CompilingMod": "Compilando %1$s...",
   "CompileFailed": "O mod não compilou",
-  "OpenGameAnyway": "Abrir assim mesmo"
+  "OpenGameAnyway": "Abrir assim mesmo",
+  "ModpackInvalid": "Arquivo .blpack inválido, nada foi importado.",
+  "ModpackUnknownFormat": "Versão de formato .blpack desconhecida, nada foi importado.",
+  "ModpackBadItem": "Item malformado no .blpack, nada foi importado."
 }
