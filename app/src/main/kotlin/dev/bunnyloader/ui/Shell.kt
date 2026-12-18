@@ -555,6 +555,114 @@ class Shell(context: Context) {
         for (uid in pack.uids intersect installed) setEnabled(uid, true)
     }
 
+    /** Instala embutidos, baixa faltantes do catálogo e aplica; falha vira aviso. */
+    fun applyModpack(pack: Modpack, onDone: (List<String>) -> Unit = {}) {
+        if (modpackBusy) return
+        val installedByUid = packages.associateBy { it.uid }
+        // Embutido instala quando falta ou é mais novo; instalado mais novo fica.
+        val embedded = pack.items.filter { item ->
+            val v = pack.embeddedVersions[item.uid]; val cur = installedByUid[item.uid]
+            v != null && item.uid in pack.embeddedFiles &&
+                (cur == null || compareVersions(v, cur.manifest.version) > 0)
+        }
+        val missing = remote.filter {
+            it.uid in pack.uids && it.uid !in installedByUid &&
+                it.uid !in pack.embeddedFiles &&
+                it.remote != null && !it.manifest.isOutdated
+        }
+        if (missing.isEmpty() && embedded.isEmpty()) { applyModpackNow(pack); onDone(emptyList()); return }
+        modpackBusy = true
+        scope.launch {
+            val failures = mutableListOf<String>()
+            for (item in embedded) {
+                modpackStatus = tr("ModpackInstalling", item.name)
+                try {
+                    withContext(Dispatchers.IO) { installLock.withLock {
+                        repo.import(java.io.File(pack.embeddedFiles.getValue(item.uid))) {
+                            require(it.uid == item.uid) { "uid divergente" }
+                        }.getOrThrow()
+                    } }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { failures += item.name }
+            }
+            for (entry in missing) {
+                val mod = entry.remote!!
+                val name = entry.manifest.name
+                downloads = downloads + (mod.uid to 0f)
+                modpackStatus = tr("ModpackDownloading", name, 0)
+                try {
+                    withContext(Dispatchers.IO) {
+                        downloadSlots.withPermit {
+                            val file = remoteCatalog.download(mod) { p ->
+                                scope.launch {
+                                    if (mod.uid in downloads) {
+                                        downloads = downloads + (mod.uid to p)
+                                        modpackStatus = tr("ModpackDownloading", name, (p * 100).toInt())
+                                    }
+                                }
+                            }
+                            try {
+                                installLock.withLock { repo.import(file).getOrThrow() }
+                            } finally { file.delete() }
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    downloads = downloads - mod.uid; throw e
+                } catch (e: Exception) {
+                    failures += name
+                    downloadErrors = downloadErrors + (mod.uid to networkMessage(e))
+                }
+                downloads = downloads - mod.uid
+            }
+            modpackStatus = null
+            scanPackages()
+            applyModpackNow(pack)
+            modpackBusy = false
+            onDone(failures)
+        }
+    }
+
+    /** Exporta o .blpack com os pacotes instalados embutidos no arquivo. */
+    fun exportModpack(pack: Modpack, uri: Uri): Result<Unit> = runCatching {
+        val byUid = packages.associateBy { it.uid }
+        val items = pack.items.map { byUid[it.uid]?.let { e -> it.copy(version = e.manifest.version) } ?: it }
+        val embedded = items.filter { it.uid in byUid }
+            .associate { it.uid to { o: java.io.OutputStream -> repo.writePackageZip(it.uid, o) } }
+        val out = sourceContext.contentResolver.openOutputStream(uri, "wt")
+            ?: error("no output stream")
+        out.use { writeBlpack(pack.copy(items = items), embedded, it) }
+    }
+
+    /** Importa .blpack (contêiner ou manifesto antigo); valida e abre a prévia. */
+    fun importModpack(uri: Uri): Result<Modpack> = runCatching {
+        val input = sourceContext.contentResolver.openInputStream(uri)
+            ?: throw BlpackException("ModpackInvalid")
+        val temp = java.io.File(sourceContext.cacheDir, "modpack-import.blpack")
+        var total = 0L
+        input.use { stream ->
+            temp.outputStream().use { out ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val n = stream.read(buffer); if (n < 0) break
+                    total += n
+                    if (total > BLPACK_CONTAINER_MAX_BYTES) throw BlpackException("ModpackTooLarge")
+                    out.write(buffer, 0, n)
+                }
+            }
+        }
+        val magic = temp.inputStream().use { byteArrayOf(it.read().toByte(), it.read().toByte()) }
+        val pack = if (magic.contentEquals(byteArrayOf(0x50, 0x4B))) {
+            val dest = java.io.File(sourceContext.cacheDir, "modpack-embedded/${System.currentTimeMillis()}")
+            parseBlpackContainer(temp, dest)
+        } else {
+            if (total > BLPACK_MAX_BYTES) throw BlpackException("ModpackTooLarge")
+            parseBlpack(temp.readText(Charsets.UTF_8))
+        }
+        modpackStore.save(pack)
+        modpacks = modpackStore.list()
+        pack
+    }
+
     /** Exclui modpacks salvos; devolve quantos saíram, ou -1 se não gravou. */
     fun deleteModpacks(names: Set<String>): Int {
         val removed = modpackStore.delete(names)
@@ -603,6 +711,26 @@ class Shell(context: Context) {
         }
     }
 
+
+    private suspend fun scanPackages() {
+        val scanned = installLock.withLock {
+            withContext(Dispatchers.IO) {
+                repo.list().mapNotNull { m -> repo.dirOf(m.uid)?.let { catalog.fromDisk(m, it) } }
+            }
+        }
+        enabled = scanned.filter { !it.manifest.isOutdated && repo.isEnabled(it.uid) }
+            .map { it.uid }.toSet()
+        val byUid = scanned.associateBy { it.uid }
+        packages = ModOrder.resolve(scanned.map { it.uid }, repo.savedOrder(), enabled)
+            .map { byUid.getValue(it) }
+        installed = byUid.keys
+        installedVersions = scanned.associate { it.uid to it.manifest.version }
+        val catalogIds = entries.map { it.uid }.toSet()
+        imported = packages.filter { it.uid !in catalogIds }
+        updateNotices = updateNotices.filter { it.uid in installedVersions }
+    }
+
+
     fun rescan() {
         refreshRequested = true
         if (refreshRunning) return
@@ -612,21 +740,7 @@ class Shell(context: Context) {
             try {
                 while (refreshRequested) {
                     refreshRequested = false
-                    val scanned = installLock.withLock {
-                        withContext(Dispatchers.IO) {
-                            repo.list().mapNotNull { m -> repo.dirOf(m.uid)?.let { catalog.fromDisk(m, it) } }
-                        }
-                    }
-                    enabled = scanned.filter { !it.manifest.isOutdated && repo.isEnabled(it.uid) }
-                        .map { it.uid }.toSet()
-                    val byUid = scanned.associateBy { it.uid }
-                    packages = ModOrder.resolve(scanned.map { it.uid }, repo.savedOrder(), enabled)
-                        .map { byUid.getValue(it) }
-                    installed = byUid.keys
-                    installedVersions = scanned.associate { it.uid to it.manifest.version }
-                    val catalogIds = entries.map { it.uid }.toSet()
-                    imported = packages.filter { it.uid !in catalogIds }
-                    updateNotices = updateNotices.filter { it.uid in installedVersions }
+                    scanPackages()
                     if (remoteStatus == RemoteStatus.Ready || remoteStatus is RemoteStatus.Failed) {
                         offerUpdateNotices(remote)
                     }

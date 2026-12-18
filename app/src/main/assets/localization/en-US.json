@@ -442,5 +442,8 @@
   "ModpackLegacy": "%1$s uses the legacy format and cannot be turned on",
   "ModpackCatalogOlder": "%1$s in the catalog is version %2$s, the modpack asks for %3$s or newer",
   "ModpackEmbeddedBad": "Invalid embedded package: %1$s (skipped, the rest applies)",
-  "ModpackDllOnly": "DLL only, no source: %1$s may not load on this bench"
+  "ModpackDllOnly": "DLL only, no source: %1$s may not load on this bench",
+  "ModpackDownloading": "Downloading %1$s… %2$s%%",
+  "ModpackInstalling": "Installing %1$s…",
+  "ModpackFailedItems": "Modpack applied, but could not install/download: %1$s"
 }
