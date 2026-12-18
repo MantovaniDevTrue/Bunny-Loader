@@ -10,6 +10,7 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.io.FilterInputStream
 import java.io.InputStream
+import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -200,28 +201,41 @@ class ModRepository(private val context: Context) {
     }
 
     fun export(uid: String, uri: Uri): Result<Unit> = runCatching {
+        val stream = requireNotNull(context.contentResolver.openOutputStream(uri, "wt")) {
+            "não consegui criar o arquivo"
+        }
+        stream.use { writePackageZip(uid, it) }
+    }
+
+    /** Escreve o pacote instalado como .bl (zip) no destino; usado no .blpack. */
+    fun writePackageZip(uid: String, output: OutputStream) {
         val dir = requireNotNull(dirOf(uid)) { "mod $uid não encontrado" }
         require(readManifest(dir)?.uid == uid) { "manifesto inválido de $uid" }
         val base = dir.canonicalFile
-        val files = dir.walkTopDown().filter { it.isFile }.sortedBy { it.path }.toList()
+        // Com fonte na raiz, a DLL compilada sai do pacote: o loader prefere
+        // DLL à fonte, e DLL compilada contra o loader público não carrega
+        // neste loader (assembly BunnyLoader vs BunnyLoader-v32). Sem a DLL, o
+        // mod compila no aparelho contra o loader instalado.
+        val id = readManifest(dir)?.id.orEmpty()
+        val hasSource = id.isNotEmpty() && File(dir, "$id.cs").isFile
+        val files = dir.walkTopDown().filter { it.isFile }.sortedBy { it.path }
+            .filterNot { file ->
+                hasSource && (file == File(dir, "$id.dll") ||
+                    file.path.startsWith(File(dir, "bin").path + File.separator))
+            }.toList()
         require(files.isNotEmpty()) { "pasta do mod vazia" }
         files.forEach { file ->
             require(file.canonicalPath.startsWith(base.path + File.separator)) {
                 "arquivo fora da pasta do mod: ${file.name}"
             }
         }
-        val stream = requireNotNull(context.contentResolver.openOutputStream(uri, "wt")) {
-            "não consegui criar o arquivo"
-        }
-        stream.use { output ->
-            ZipOutputStream(output).use { zip ->
-                files.forEach { file ->
-                    val name = dir.toPath().relativize(file.toPath()).toString()
-                        .replace(File.separatorChar, '/')
-                    zip.putNextEntry(ZipEntry(name))
-                    file.inputStream().use { it.copyTo(zip) }
-                    zip.closeEntry()
-                }
+        ZipOutputStream(output).use { zip ->
+            files.forEach { file ->
+                val name = dir.toPath().relativize(file.toPath()).toString()
+                    .replace(File.separatorChar, '/')
+                zip.putNextEntry(ZipEntry(name))
+                file.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
             }
         }
     }

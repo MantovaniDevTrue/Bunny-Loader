@@ -191,3 +191,89 @@ fun parseBlpack(text: String): Modpack {
  * Contêiner .blpack (formatVersion 2): zip com `manifest.json` na raiz e
  * `packages/<uid>.bl` por mod/pack embutido. Item sem arquivo embutido
  * continua valendo pelo catálogo, como no manifesto puro antigo.
+
+ */
+fun writeBlpack(pack: Modpack, embedded: Map<String, (java.io.OutputStream) -> Unit>,
+    out: java.io.OutputStream) {
+    java.util.zip.ZipOutputStream(out).use { zip ->
+        zip.putNextEntry(java.util.zip.ZipEntry("manifest.json"))
+        zip.write(blpackText(pack).toByteArray(Charsets.UTF_8)); zip.closeEntry()
+        for (item in pack.items) {
+            val write = embedded[item.uid] ?: continue
+            zip.putNextEntry(java.util.zip.ZipEntry("packages/${item.uid}.bl"))
+            write(zip); zip.closeEntry()
+        }
+    }
+}
+
+/**
+ * Lê o contêiner validando manifesto e cada embutido antes de instalar:
+ * só entradas esperadas pelo nome (sem zip-slip), teto de tamanho e uid
+ * do manifest interno conferido. Corrompido/divergente vira aviso nomeado.
+ */
+/** Reescreve o zip sem uma entrada (a DLL compilada quando há fonte). */
+private fun stripEntry(file: File, entryName: String) {
+    val tmp = File(file.path + ".tmp")
+    java.util.zip.ZipFile(file).use { pkg ->
+        java.util.zip.ZipOutputStream(tmp.outputStream()).use { out ->
+            for (entry in pkg.entries()) {
+                if (entry.name == entryName || entry.name.startsWith("bin/")) continue
+                out.putNextEntry(java.util.zip.ZipEntry(entry.name))
+                if (!entry.isDirectory) pkg.getInputStream(entry).use { it.copyTo(out) }
+                out.closeEntry()
+            }
+        }
+    }
+    tmp.copyTo(file, overwrite = true); tmp.delete()
+}
+
+fun parseBlpackContainer(file: File, destDir: File): Modpack {
+    val zip = try { java.util.zip.ZipFile(file) }
+        catch (e: Exception) { throw BlpackException("ModpackInvalid") }
+    zip.use {
+        val manifestEntry = zip.getEntry("manifest.json") ?: throw BlpackException("ModpackInvalid")
+        if (manifestEntry.size > BLPACK_MAX_BYTES) throw BlpackException("ModpackTooLarge")
+        val pack = parseBlpack(zip.getInputStream(manifestEntry).readBytes().toString(Charsets.UTF_8))
+        destDir.mkdirs()
+        val files = mutableMapOf<String, String>(); val versions = mutableMapOf<String, String>()
+        val bad = mutableListOf<String>(); val dllOnly = mutableListOf<String>(); var total = 0L
+        for (item in pack.items) {
+            val entry = zip.getEntry("packages/${item.uid}.bl") ?: continue
+            val dest = File(destDir, "${item.uid}.bl")
+            val ok = runCatching {
+                zip.getInputStream(entry).use { input -> dest.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buffer); if (n < 0) break
+                        total += n; require(total <= BLPACK_CONTAINER_MAX_BYTES) { "grande demais" }
+                        output.write(buffer, 0, n)
+                    }
+                } }
+                var entryNames = emptySet<String>()
+                val inner = java.util.zip.ZipFile(dest).use { pkg ->
+                    val m = pkg.getEntry("manifest.json") ?: error("sem manifest")
+                    require(m.size in 1..BLPACK_MAX_BYTES) { "manifest grande" }
+                    entryNames = pkg.entries().toList().map { it.name }.toSet()
+                    Json.parseToJsonElement(pkg.getInputStream(m).readBytes()
+                        .toString(Charsets.UTF_8)).jsonObject
+                }
+                require(inner["uid"]?.jsonPrimitive?.contentOrNull == item.uid) { "uid divergente" }
+                versions[item.uid] = inner["version"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                // DLL compilada ganha da fonte no loader e pode referenciar o
+                // loader público (não carrega neste loader): com fonte, tira a DLL
+                // pra compilar no aparelho; só-DLL vira aviso na prévia.
+                val id = inner["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (id.isNotEmpty() && "$id.cs" in entryNames && "$id.dll" in entryNames) {
+                    stripEntry(dest, "$id.dll")
+                } else if (id.isNotEmpty() && "$id.dll" in entryNames) {
+                    dllOnly += item.name
+                }
+            }.isSuccess
+            if (ok) files[item.uid] = dest.path else { bad += item.name; dest.delete() }
+        }
+        return pack.copy(embeddedFiles = files, embeddedVersions = versions,
+            badEmbedded = bad, dllOnlyEmbedded = dllOnly)
+    }
+}
+
+/** Fotografa o conjunto ativo atual (mods + resource packs) como modpack. */

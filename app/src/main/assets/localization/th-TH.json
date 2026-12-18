@@ -435,5 +435,6 @@
   "OpenGameAnyway": "เปิดต่อไป",
   "ModpackInvalid": "Invalid .blpack file, nothing was imported.",
   "ModpackUnknownFormat": "Unknown .blpack format version, nothing was imported.",
-  "ModpackBadItem": "Malformed item in the .blpack, nothing was imported."
+  "ModpackBadItem": "Malformed item in the .blpack, nothing was imported.",
+  "ModpackTooLarge": "The .blpack file is too large, nothing was imported."
 }

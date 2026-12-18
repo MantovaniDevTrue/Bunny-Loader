@@ -65,4 +65,87 @@ class ModpackBlpackTest {
         assertEquals("ModpackInvalid", e.key)
     }
 
+
+    private fun packageBytes(uid: String, version: String): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            zip.putNextEntry(ZipEntry("manifest.json"))
+            zip.write("{\"uid\":\"$uid\",\"id\":\"x\",\"name\":\"X\",\"version\":\"$version\"}".toByteArray())
+            zip.closeEntry()
+        }
+        return out.toByteArray()
+    }
+
+    private fun packageBytes(uid: String, version: String, vararg entries: String): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            zip.putNextEntry(ZipEntry("manifest.json"))
+            zip.write("{\"uid\":\"$uid\",\"id\":\"x\",\"name\":\"X\",\"version\":\"$version\"}".toByteArray())
+            zip.closeEntry()
+            for (e in entries) { zip.putNextEntry(ZipEntry(e)); zip.write(byteArrayOf(1)); zip.closeEntry() }
+        }
+        return out.toByteArray()
+    }
+
+    private fun containerFile(embedded: Map<String, ByteArray>): File {
+        val file = Files.createTempFile("pack", ".blpack").toFile()
+        file.outputStream().use { out ->
+            writeBlpack(pack, embedded.mapValues { (_, b) -> { o: java.io.OutputStream -> o.write(b) } }, out)
+        }
+        return file
+    }
+
+    @Test fun containerRoundTripWithEmbedded() {
+        val parsed = parseBlpackContainer(
+            containerFile(mapOf("uid-1" to packageBytes("uid-1", "1.3.6"))),
+            Files.createTempDirectory("embedded").toFile())
+        assertEquals(pack.items, parsed.items)
+        assertEquals("1.3.6", parsed.embeddedVersions["uid-1"])
+        assertTrue(File(parsed.embeddedFiles.getValue("uid-1")).isFile)
+        assertEquals(emptyList<String>(), parsed.badEmbedded)
+    }
+
+    @Test fun legacyZipNamedContainerStillImports() {
+        // Export da v42 saía ".blpack.zip"; o import valida pelo conteúdo.
+        val zipNamed = File(containerFile(mapOf("uid-1" to packageBytes("uid-1", "1.3.6"))).path + ".zip")
+        containerFile(mapOf("uid-1" to packageBytes("uid-1", "1.3.6"))).copyTo(zipNamed, overwrite = true)
+        val parsed = parseBlpackContainer(zipNamed, Files.createTempDirectory("e").toFile())
+        assertEquals(pack.items, parsed.items)
+        assertEquals("1.3.6", parsed.embeddedVersions["uid-1"])
+    }
+
+    @Test fun embeddedDllStrippedWhenSourcePresent() {
+        val parsed = parseBlpackContainer(
+            containerFile(mapOf("uid-1" to packageBytes("uid-1", "1.3.6", "x.cs", "x.dll", "bin/x.dll"))),
+            Files.createTempDirectory("e").toFile())
+        val names = java.util.zip.ZipFile(File(parsed.embeddedFiles.getValue("uid-1")))
+            .use { it.entries().toList().map { e -> e.name } }
+        assertTrue("x.cs" in names); assertTrue("x.dll" !in names)
+        assertEquals(emptyList<String>(), parsed.dllOnlyEmbedded)
+    }
+
+    @Test fun embeddedDllOnlyIsFlagged() {
+        val parsed = parseBlpackContainer(
+            containerFile(mapOf("uid-1" to packageBytes("uid-1", "1.3.6", "x.dll"))),
+            Files.createTempDirectory("e").toFile())
+        assertEquals(listOf("Split"), parsed.dllOnlyEmbedded)
+    }
+
+    @Test fun containerRejectsCorruptAndDivergentEmbedded() {
+        val parsed = parseBlpackContainer(containerFile(mapOf(
+            "uid-1" to "not a zip".toByteArray(),
+            "uid-2" to packageBytes("other-uid", "2.0"))),
+            Files.createTempDirectory("e").toFile())
+        assertEquals(emptyMap<String, String>(), parsed.embeddedFiles)
+        assertEquals(listOf("Split", "Textura"), parsed.badEmbedded)
+    }
+
+    @Test fun corruptContainerIsNamed() {
+        val file = Files.createTempFile("bad", ".blpack").toFile()
+        file.writeText("PK not really a zip")
+        val e = assertThrows(BlpackException::class.java) {
+            parseBlpackContainer(file, Files.createTempDirectory("e").toFile())
+        }
+        assertEquals("ModpackInvalid", e.key)
+    }
 }
