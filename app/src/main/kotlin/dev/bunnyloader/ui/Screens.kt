@@ -515,13 +515,18 @@ fun PacotesTab(shell: Shell, onOpen: (String) -> Unit) {
                 size = Ts.Body, color = Bl.TextFaint)
         }
 
-        Box(Modifier.padding(start = EdgePad, end = EdgePad, top = 10.dp)) {
+        var modpacksOpen by remember { mutableStateOf(false) }
+        Row(
+            Modifier.padding(start = EdgePad, end = EdgePad, top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             PixelButton(
                 if (importing) tr("Importing") else tr("ImportPackage"),
                 { if (!importing) asking = true },
-                Modifier.fillMaxWidth(),
+                Modifier.weight(1f),
                 icon = R.drawable.ic_folder,
             )
+            PixelButton(tr("Modpacks"), { modpacksOpen = true }, Modifier.weight(1f))
         }
         if (asking) {
             PixelDialog(tr("ImportPackage"), onDismiss = { asking = false }) {
@@ -546,6 +551,7 @@ fun PacotesTab(shell: Shell, onOpen: (String) -> Unit) {
             PixelText(texto, size = Ts.Small, color = if (ok) Bl.TextDim else Bl.Bad,
                 modifier = Modifier.padding(start = EdgePad, end = EdgePad, top = 6.dp))
         }
+        if (modpacksOpen) ModpacksDialog(shell) { modpacksOpen = false }
         shell.packageError?.let {
             PixelText(it, size = Ts.Small, color = Bl.Bad, modifier = Modifier.padding(horizontal = EdgePad))
         }

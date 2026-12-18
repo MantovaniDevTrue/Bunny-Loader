@@ -445,5 +445,19 @@
   "ModpackDllOnly": "Только DLL, без исходников: %1$s может не загрузиться на этом bench",
   "ModpackDownloading": "Downloading %1$s… %2$s%%",
   "ModpackInstalling": "Установка %1$s…",
-  "ModpackFailedItems": "Модпак применён, но не удалось установить/скачать: %1$s"
+  "ModpackFailedItems": "Модпак применён, но не удалось установить/скачать: %1$s",
+  "Modpacks": "Modpacks",
+  "ModpackSaveHint": "Save the currently enabled mods and resource packs as a set.",
+  "ModpackName": "Modpack name",
+  "ModpackSave": "Save current set",
+  "ModpackSaved": "Modpack \"%1$s\" saved.",
+  "ModpackEmpty": "No modpack saved yet.",
+  "ModpackApply": "Apply",
+  "ModpackUndo": "Back to previous set (%1$s)",
+  "ModpackUndone": "Previous set restored.",
+  "ModpackPreview": "Apply \"%1$s\"?",
+  "ModpackTurnOn": "Turn on: %1$s",
+  "ModpackTurnOff": "Turn off: %1$s",
+  "ModpackConfirm": "Apply",
+  "ModpackApplied": "Modpack \"%1$s\" applied."
 }
