@@ -14,6 +14,7 @@
 #include <dirent.h>
 #include <map>
 #include <mutex>
+#include <unordered_map>
 #include <unordered_set>
 #include <sys/prctl.h>
 #include <sys/stat.h>
@@ -80,7 +81,7 @@ int g_packdiagLayoutLogs = 0;
 // phone log) changed. Every vanilla pointer seen for a slot-back key
 // (asset Value before replacement, layout original) is mapped to the pack
 // texture and swapped at draw time.
-std::map<void*, void*> g_slotBackSwaps;
+std::unordered_map<void*, void*> g_slotBackSwaps;
 // Pack textures already serving as a slot back (asset replacement or layout
 // decode). A pack pointer must never be registered as the "vanilla" side
 // of a swap: the late pairing below once mapped the pack asset texture to
@@ -909,20 +910,26 @@ void noteInventoryDraw(void* texture, const char* kind, Rect src) {
 Rect srcRect(NullableRect src) { return src.has ? Rect{src.x, src.y, src.w, src.h} : Rect{0, 0, 0, 0}; }
 Rect srcRect(Rect* src) { return src ? *src : Rect{0, 0, 0, 0}; }
 
+bool anyWatchedReplacement() {
+    for (const auto& watched : g_watched)
+        if (watched.replacement) return true;
+    return false;
+}
+
 void* swapCachedFill(void* texture, const char* kind = "?", Rect src = {0, 0, 0, 0}) {
     noteInventoryDraw(texture, kind, src);
-    if (texture) {
-        auto slot = g_slotBackSwaps.find(texture);
-        if (slot != g_slotBackSwaps.end()) {
-            if (!g_packdiagFirstSlotSwapLogged) {
-                g_packdiagFirstSlotSwapLogged = true;
-                BL_INFO("packdiag slot: first draw swap kind %s vanilla %p -> pack %p", kind, texture, slot->second);
-            }
-            return slot->second;
+    // No swap registered: nothing to look up on this per-sprite path.
+    if (!texture || (g_slotBackSwaps.empty() && !anyWatchedReplacement()))
+        return texture;
+    if (auto slot = g_slotBackSwaps.find(texture); slot != g_slotBackSwaps.end()) {
+        if (!g_packdiagFirstSlotSwapLogged) {
+            g_packdiagFirstSlotSwapLogged = true;
+            BL_INFO("packdiag slot: first draw swap kind %s vanilla %p -> pack %p", kind, texture, slot->second);
         }
+        return slot->second;
     }
     for (auto& watched : g_watched) {
-        if (texture && texture == watched.vanilla && watched.replacement) {
+        if (texture == watched.vanilla && watched.replacement) {
             if (g_packdiagDrawLogs < 12) {
                 ++g_packdiagDrawLogs;
                 BL_INFO("packdiag hud: cached vanilla %s swapped at draw", watched.key);
@@ -948,7 +955,12 @@ bool isDeferredItem(void* texture) {
 }
 
 bool shouldDefer(void* texture) {
-    return !t_replaying && g_batchEndHooked && (isHudFill(texture) || isDeferredItem(texture));
+    if (t_replaying || !g_batchEndHooked) return false;
+    // Nothing can defer without a pack fill or open pack inventory.
+    if (!anyWatchedReplacement() &&
+        !(g_playerInventory && g_packHasInventoryPanels))
+        return false;
+    return isHudFill(texture) || isDeferredItem(texture);
 }
 
 const char* drawKindName(DrawKind kind) {
