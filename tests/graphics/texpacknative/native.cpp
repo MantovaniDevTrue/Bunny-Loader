@@ -12,6 +12,7 @@
 #include <fstream>
 #include <map>
 #include <string>
+#include <cstring>
 #include <unistd.h>
 #include <thread>
 #include <sys/prctl.h>
@@ -29,9 +30,7 @@ std::vector<Il2CppObject*> namedAssets;
 void (*loadHook)(Il2CppObject*, const MethodInfo*) = nullptr;
 struct Install { void* replacement; };
 std::vector<Install> installs;
-std::vector<void*> drawnTextures;
 struct SimRect { int32_t x, y, w, h; };
-void (*simDrawHook)(void*, void*, SimRect, uint32_t, const MethodInfo*) = nullptr;
 Asset vanillaFrame = [] { Asset a; a.width = 272; a.height = 180; return a; }();
 auto** data(FieldInfo& f) { return static_cast<Il2CppObject**>(arrayData(f.array)); }
 void file(const std::filesystem::path& root, const std::string& pack, const std::string& name, const char* text) {
@@ -72,8 +71,10 @@ FieldInfo* findField(Il2CppClass*, std::string_view name) {
 int32_t fieldOffset(Il2CppClass*, std::string_view name) {
     Asset probe;
     const char* base = reinterpret_cast<const char*>(&probe);
-    return static_cast<int32_t>((name == "Width" ? reinterpret_cast<const char*>(&probe.width)
-                                                  : reinterpret_cast<const char*>(&probe.height)) - base);
+    const char* at = name == "Width" ? reinterpret_cast<const char*>(&probe.width)
+                   : name == "Height" ? reinterpret_cast<const char*>(&probe.height)
+                                      : reinterpret_cast<const char*>(&probe.value);
+    return static_cast<int32_t>(at - base);
 }
 Signature parseSignature(std::string_view) { return {}; }
 const MethodInfo* findMethodBySignature(Il2CppClass*, const Signature&, bool*, const MethodInfo**) {
@@ -83,21 +84,15 @@ const MethodInfo* findMethodBySignature(Il2CppClass*, const Signature&, bool*, c
 namespace bl::hook {
 bool install(const MethodInfo*, void* replacement, void** original) {
     // Install order in this test: asset load hook, then (only when a pack
-    // brings the minimap frame) GUIMap.DrawMap and SpriteBatch.Draw.
+    // brings the minimap frame) Texture_Layout.get_Texture, then the HUD
+    // draw/end hooks. The game's get_Texture returns the vanilla frame.
     if (installs.empty()) {
         loadHook = reinterpret_cast<void (*)(Il2CppObject*, const MethodInfo*)>(replacement);
         *original = reinterpret_cast<void*>(+[](Il2CppObject*, const MethodInfo*) {});
     } else if (installs.size() == 1) {
-        // The game's DrawMap: draws the frame, then something else, both
-        // through SpriteBatch.Draw(Texture2D, Rectangle, Color).
-        *original = reinterpret_cast<void*>(+[](void*, const MethodInfo*) {
-            simDrawHook(nullptr, &vanillaFrame, {0, 0, 200, 200}, 0, nullptr);
-            simDrawHook(nullptr, &vanillaFrame, {0, 0, 10, 10}, 0, nullptr);
-        });
+        *original = reinterpret_cast<void*>(+[](void*, const MethodInfo*) -> void* { return &vanillaFrame; });
     } else {
-        *original = reinterpret_cast<void*>(+[](void*, void* texture, SimRect, uint32_t, const MethodInfo*) {
-            drawnTextures.push_back(texture);
-        });
+        *original = reinterpret_cast<void*>(+[](void*, void*, SimRect, uint32_t, const MethodInfo*) {});
     }
     installs.push_back({replacement});
     return true;
@@ -228,24 +223,27 @@ int main() {
     loadHook(&lazy, nullptr);
     assert(static_cast<Asset*>(lazy.value)->width == 200 && loads == before + 5);
     loadHook(&lazy, nullptr); assert(loads == before + 5);
-    // Minimap frame: hooks installed, first Draw inside DrawMap swaps to the
-    // pack texture, the second draw and draws outside DrawMap stay vanilla.
-    assert(installs.size() == 3);
-    auto drawMapHook = reinterpret_cast<void (*)(void*, const MethodInfo*)>(installs[1].replacement);
-    simDrawHook = reinterpret_cast<decltype(simDrawHook)>(installs[2].replacement);
-    drawMapHook(nullptr, nullptr);
-    assert(drawnTextures.size() == 2);
-    assert(static_cast<Asset*>(drawnTextures[0])->width == 200 && drawnTextures[0] != &vanillaFrame);
-    assert(drawnTextures[1] == &vanillaFrame);
-    simDrawHook(nullptr, &vanillaFrame, {0, 0, 10, 10}, 0, nullptr);
-    assert(drawnTextures.back() == &vanillaFrame);
+    // Minimap frame: get_Texture returns the pack texture for the Default
+    // frame TextureId, vanilla for any other id.
+    assert(installs.size() == 2);
+    auto getTexture = reinterpret_cast<void* (*)(void*, const MethodInfo*)>(installs[1].replacement);
+    auto fakeId = [](const char* text) {
+        auto* id = static_cast<Il2CppString*>(std::calloc(1, sizeof(Il2CppString) + 64 * sizeof(char16_t)));
+        id->length = static_cast<int32_t>(std::strlen(text));
+        for (int i = 0; i < id->length; ++i) id->chars[i] = text[i];
+        return id;
+    };
+    Asset frameLayout, otherLayout;
+    frameLayout.value = reinterpret_cast<Il2CppObject*>(fakeId("Images/UI/Minimap/Default/MinimapFrame"));
+    otherLayout.value = reinterpret_cast<Il2CppObject*>(fakeId("Images/UI/Minimap/Default/ShowMiniMap"));
+    void* frame = getTexture(&frameLayout, nullptr);
+    assert(frame != &vanillaFrame && static_cast<Asset*>(frame)->width == 200);
+    assert(getTexture(&otherLayout, nullptr) == &vanillaFrame);
     bl::runtime::configureTexturePacks(root.string(), {}); bl::runtime::tickTexturePacks();
     assert(inventory.value == &inventory && inventory.source == &source);
     assert(bestiary.value == &bestiary && lazy.value == nullptr && lazy.state == 0 && handles.empty());
-    // Frame texture dropped with the packs: DrawMap draws vanilla again.
-    drawnTextures.clear();
-    drawMapHook(nullptr, nullptr);
-    assert(drawnTextures.size() == 2 && drawnTextures[0] == &vanillaFrame);
+    // Frame texture dropped with the packs: get_Texture is vanilla again.
+    assert(getTexture(&frameLayout, nullptr) == &vanillaFrame);
     namedAssets.clear();
     // HUD aliases: upper brings only Classic Heart + Fancy Star_Fill, lower
     // brings the exact files for the other styles. Upper still wins every
@@ -284,7 +282,7 @@ int main() {
     assert(static_cast<Asset*>(hpFill.value)->width == 22); // Classic preferred as alias source
     assert(mana.value == &mana && starFill.value == &starFill && mpFill.value == &mpFill);
     bl::runtime::configureTexturePacks(root.string(), {}); bl::runtime::tickTexturePacks();
-    assert(handles.empty() && installs.size() == 6); // load + minimap 2 + HUD draw/end 3
+    assert(handles.empty() && installs.size() == 5); // load + get_Texture + HUD draw/end 3
     namedAssets.clear();
     for (auto& [name, f] : fields) { if (!f.array) continue; for (int i = 0; i < 4; ++i) delete static_cast<Asset*>(data(f)[i]); std::free(f.array); }
     std::filesystem::remove_all(root);
