@@ -51,24 +51,15 @@ int g_sweepRounds = 0;
 thread_local bool g_bypass = false;
 void (*g_load)(Il2CppObject*, const MethodInfo*) = nullptr;
 bool g_hooked = false;
-// Minimap frame: mobile GUIMap.DrawMap draws it from a Texture2D directly, so
-// replacing the MinimapFrame asset alone never reaches the screen. When a pack
-// brings the Default frame, the first SpriteBatch.Draw(Texture2D, Rectangle,
-// Color) inside DrawMap (the same call HideMapFrame NOPs) gets the pack
-// texture instead. No pack file, no hooks installed, no change at all.
+// Minimap frame: the mobile frame is a GUI panel served by
+// Texture_Layout.get_Texture from its own cache, never from the asset, so
+// replacing the MinimapFrame asset alone never reaches the screen. When a
+// pack brings the Default frame, get_Texture returns the pack texture for
+// that TextureId (see getTextureHook below). No pack file, no hook.
 constexpr const char* kMinimapFrameKey = "images/ui/minimap/default/minimapframe";
-struct FrameRect { int32_t x, y, w, h; };
-using DrawMapFn = void (*)(void*, const MethodInfo*);
-using DrawFrameFn = void (*)(void*, void*, FrameRect, uint32_t, const MethodInfo*);
-DrawMapFn g_drawMap = nullptr;
-DrawFrameFn g_drawFrame = nullptr;
-bool g_drawMapHooked = false;
-bool g_drawFrameHooked = false;
 Il2CppObject* g_frameTexture = nullptr;
 uint32_t g_frameHandle = 0;
 std::string g_framePath;
-thread_local int t_drawMapDepth = 0;
-thread_local bool t_framePending = false;
 // Watched HUD/minimap textures (packdiag): the vanilla Texture2D each asset
 // held before replacement and the pack texture that replaced it. The mobile
 // GUI may cache the vanilla Texture2D directly instead of reading the asset
@@ -430,46 +421,41 @@ void index(const std::vector<Pack>& packs) {
     addHudAliases(packs);
 }
 
-void drawMapHook(void* self, const MethodInfo* method) {
-    if (t_drawMapDepth == 0) t_framePending = g_frameTexture != nullptr;
-    ++t_drawMapDepth;
-    g_drawMap(self, method);
-    if (--t_drawMapDepth == 0) t_framePending = false;
-}
+// The mobile minimap frame is a GUI panel, not the PC asset: GUIMap writes
+// "Images/UI/Minimap/<Style>/MinimapFrame" into the panel layout's TextureId
+// and Texture_Layout.get_Texture serves it from its own dictionary cache,
+// never reading Main.Assets. So replacing the asset Value cannot change it,
+// and the Draw(Rectangle, Color) calls inside DrawMap are buttons (the
+// 32x32/21x21 rectangles in the v54 log). Hook get_Texture instead: call the
+// original first (its caches stay consistent for when the pack goes away),
+// then return the pack frame for the Default style id.
+using GetTextureFn = void* (*)(void*, const MethodInfo*);
+GetTextureFn g_getTexture = nullptr;
+bool g_getTextureHooked = false;
+int32_t g_textureIdAt = -1;
+int g_packdiagFrameLogs = 0;
 
-int textureField(void* texture, const char* name) {
-    static Il2CppClass* cls = nullptr;
-    static int32_t widthAt = -2, heightAt = -2;
-    if (!cls) cls = il2cpp::findClass({"Microsoft.Xna.Framework.Graphics", "Texture2D", {}});
-    int32_t& at = name[0] == 'W' ? widthAt : heightAt;
-    if (at == -2) at = cls ? il2cpp::fieldOffset(cls, name) : -1;
-    return texture && at >= 0 ? *reinterpret_cast<int32_t*>(static_cast<char*>(texture) + at) : -1;
-}
-
-void drawFrameHook(void* self, void* texture, FrameRect rect, uint32_t color, const MethodInfo* method) {
-    if (t_drawMapDepth > 0 && g_frameTexture) {
-        // The frame is the one large rectangle DrawMap draws; buttons and
-        // icons are the small ones (32x32/21x21 in the v54 log, swap 0 --
-        // the drawn frame texture is not the MinimapFrame asset's vanilla
-        // pointer, so pointer identity never matched). Swap the large
-        // rectangle whose texture has the frame's own dimensions, and log
-        // every DrawMap rectangle draw until the identification is proven
-        // on the phone.
-        void* vanilla = g_watched[2].vanilla;
-        const int tw = textureField(texture, "Width");
-        const int th = textureField(texture, "Height");
-        const bool large = rect.w >= 120 && rect.h >= 80;
-        const bool isFrame = t_framePending && (texture == vanilla || (large && tw > 100 && th > 60));
-        if (isFrame) t_framePending = false;
-        if (g_packdiagDrawLogs < 40) {
-            ++g_packdiagDrawLogs;
-            BL_INFO("packdiag minimap: DrawMap rect %d,%d %dx%d texture %p %dx%d vanilla %p swap %d",
-                    rect.x, rect.y, rect.w, rect.h, texture, tw, th, vanilla,
-                    isFrame && texture != g_frameTexture ? 1 : 0);
-        }
-        if (isFrame) texture = g_frameTexture;
+std::string layoutTextureId(void* layout) {
+    if (!layout || g_textureIdAt < 0) return {};
+    auto* id = *reinterpret_cast<Il2CppString**>(static_cast<char*>(layout) + g_textureIdAt);
+    std::string result;
+    if (id) for (int i = 0; i < id->length; ++i) {
+        if (id->chars[i] > 127) return {};
+        result += static_cast<char>(id->chars[i]);
     }
-    g_drawFrame(self, texture, rect, color, method);
+    return result;
+}
+
+void* getTextureHook(void* self, const MethodInfo* method) {
+    void* texture = g_getTexture(self, method);
+    if (!g_frameTexture) return texture;
+    const std::string id = canonical(layoutTextureId(self));
+    const bool isFrame = id == kMinimapFrameKey;
+    if (id.find("minimap") != std::string::npos && g_packdiagFrameLogs < 8) {
+        ++g_packdiagFrameLogs;
+        BL_INFO("packdiag minimap: TextureId %s original %p swap %d", id.c_str(), texture, isFrame ? 1 : 0);
+    }
+    return isFrame ? g_frameTexture : texture;
 }
 
 // Decode the pack frame once here instead of inside the draw. Only the
@@ -498,19 +484,12 @@ void loadMinimapFrameTexture(std::vector<Candidate>& candidates) {
 }
 
 void installMinimapFrameHooks() {
-    if (!g_drawMapHooked) {
-        Il2CppClass* map = il2cpp::findClass({"", "GUIMap", {}});
-        const MethodInfo* drawMap = map ? il2cpp::api().class_get_method_from_name(map, "DrawMap", 0) : nullptr;
-        g_drawMapHooked = drawMap && hook::install(drawMap, drawMapHook, &g_drawMap);
-        if (!g_drawMapHooked) BL_WARN("Texture packs: GUIMap.DrawMap hook is unavailable; the minimap frame stays original");
-    }
-    if (!g_drawFrameHooked) {
-        Il2CppClass* batch = il2cpp::findClass({"Microsoft.Xna.Framework.Graphics", "SpriteBatch", {}});
-        const MethodInfo* draw = batch ? il2cpp::findMethodBySignature(
-            batch, il2cpp::parseSignature("void Draw(Texture2D texture, Rectangle destinationRectangle, Color color)")) : nullptr;
-        g_drawFrameHooked = draw && hook::install(draw, drawFrameHook, &g_drawFrame);
-        if (!g_drawFrameHooked) BL_WARN("Texture packs: SpriteBatch.Draw hook is unavailable; the minimap frame stays original");
-    }
+    if (g_getTextureHooked) return;
+    Il2CppClass* layout = il2cpp::findClass({"", "Texture_Layout", {}});
+    const MethodInfo* get = layout ? il2cpp::api().class_get_method_from_name(layout, "get_Texture", 0) : nullptr;
+    g_textureIdAt = layout ? il2cpp::fieldOffset(layout, "TextureId") : -1;
+    g_getTextureHooked = get && g_textureIdAt >= 0 && hook::install(get, getTextureHook, &g_getTexture);
+    if (!g_getTextureHooked) BL_WARN("Texture packs: Texture_Layout.get_Texture hook is unavailable; the minimap frame stays original");
 }
 
 using DrawFloatFn = void (*)(void*, void*, Vec2, NullableRect, uint32_t, float, Vec2, float, int32_t, float, const MethodInfo*);
