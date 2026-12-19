@@ -283,8 +283,7 @@ fun parseBlpackContainer(file: File, destDir: File): Modpack {
 
 fun snapshotModpack(name: String, packages: List<Catalog.Entry>, enabled: Set<String>): Modpack =
     Modpack(name, packages.filter { it.uid in enabled }.map { e ->
-        val kind = if (PackType.MOD in e.manifest.packTypes) "mod"
-            else e.manifest.packTypes.joinToString("+") { it.name.lowercase() }
+        val kind = e.manifest.packType.name.lowercase()
         ModpackItem(e.uid, e.manifest.name, e.manifest.version, kind)
     })
 
