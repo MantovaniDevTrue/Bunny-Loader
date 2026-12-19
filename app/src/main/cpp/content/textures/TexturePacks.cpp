@@ -51,16 +51,26 @@ int g_sweepRounds = 0;
 thread_local bool g_bypass = false;
 void (*g_load)(Il2CppObject*, const MethodInfo*) = nullptr;
 bool g_hooked = false;
-// Minimap frame: the mobile frame is a GUI panel served by
-// Texture_Layout.get_Texture from its own cache, never from the asset, so
-// replacing the MinimapFrame asset alone never reaches the screen. When a
-// pack brings the Default frame, get_Texture returns the pack texture for
-// that TextureId (see getTextureHook below). No pack file, no hook.
+// Mobile GUI panels are served by Texture_Layout.get_Texture from its own
+// dictionary cache, never from Main.Assets, so replacing an asset Value
+// alone never reaches them: the minimap frame proved it, and the equipment,
+// coin and ammo slot backs staying vanilla while the main inventory slots
+// swap points at the same path for them. So get_Texture is hooked generally:
+// any TextureId whose canonical name the pack brings returns the pack
+// texture for that id (see getTextureHook below). Textures load lazily, one
+// per id actually asked for, in the tick instead of inside the draw.
 constexpr const char* kMinimapFrameKey = "images/ui/minimap/default/minimapframe";
-Il2CppObject* g_frameTexture = nullptr;
-uint32_t g_frameHandle = 0;
-std::string g_framePath;
-// Watched HUD/minimap textures (packdiag): the vanilla Texture2D each asset
+struct LayoutTexture {
+    Il2CppObject* texture = nullptr;
+    uint32_t handle = 0;
+    std::string path;
+    bool failed = false;
+    bool warned = false;
+};
+std::map<std::string, LayoutTexture> g_layoutTextures;
+std::unordered_set<std::string> g_layoutUnknownLogged;
+int g_packdiagLayoutLogs = 0;
+// Watched HUD textures (packdiag): the vanilla Texture2D each asset
 // held before replacement and the pack texture that replaced it. The mobile
 // GUI may cache the vanilla Texture2D directly instead of reading the asset
 // every draw; then swapping the asset Value alone never reaches the screen,
@@ -70,7 +80,6 @@ struct Watched { const char* key; void* vanilla = nullptr; void* replacement = n
 Watched g_watched[] = {
     {"images/ui/playerresourcesets/fancyclassic/heart_fill"},
     {"images/ui/playerresourcesets/fancyclassic/star_fill"},
-    {kMinimapFrameKey},
 };
 struct Vec2 { float x, y; };
 struct NullableRect { uint8_t has; int32_t x, y, w, h; };
@@ -251,6 +260,7 @@ void retryFailedCandidates() {
     g_sweepRounds = 0;
     for (auto& [key, candidates] : g_named)
         for (auto& candidate : candidates) candidate.failed = false;
+    for (auto& [id, layout] : g_layoutTextures) layout.failed = false;
 }
 
 void sweepNamedAssets() {
@@ -318,12 +328,14 @@ bool restore() {
     for (auto& watched : g_watched) { watched.vanilla = nullptr; watched.replacement = nullptr; watched.loggedApply = false; }
     g_packdiagSweepLogged = false;
     g_packdiagDrawLogs = 0;
+    g_packdiagLayoutLogs = 0;
     g_deferredFills.clear();
-    if (g_frameTexture) content::destroyGameTexture(g_frameTexture);
-    if (g_frameHandle) a.gchandle_free(g_frameHandle);
-    g_frameTexture = nullptr;
-    g_frameHandle = 0;
-    g_framePath.clear();
+    g_layoutUnknownLogged.clear();
+    for (auto& [id, layout] : g_layoutTextures) {
+        if (layout.texture) content::destroyGameTexture(layout.texture);
+        if (layout.handle) a.gchandle_free(layout.handle);
+    }
+    g_layoutTextures.clear();
     for (auto it = g_namedSaved.begin(); it != g_namedSaved.end();) {
         auto& saved = it->second;
         if (!content::replaceTextureAssetValue(a.gchandle_get_target(saved.asset), saved.value ? a.gchandle_get_target(saved.value) : nullptr,
@@ -421,19 +433,19 @@ void index(const std::vector<Pack>& packs) {
     addHudAliases(packs);
 }
 
-// The mobile minimap frame is a GUI panel, not the PC asset: GUIMap writes
-// "Images/UI/Minimap/<Style>/MinimapFrame" into the panel layout's TextureId
-// and Texture_Layout.get_Texture serves it from its own dictionary cache,
-// never reading Main.Assets. So replacing the asset Value cannot change it,
-// and the Draw(Rectangle, Color) calls inside DrawMap are buttons (the
-// 32x32/21x21 rectangles in the v54 log). Hook get_Texture instead: call the
-// original first (its caches stay consistent for when the pack goes away),
-// then return the pack frame for the Default style id.
+// The mobile GUI writes a path into each panel layout's TextureId (GUIMap
+// writes "Images/UI/Minimap/<Style>/MinimapFrame" for the frame) and
+// Texture_Layout.get_Texture serves it from its own dictionary cache, never
+// reading Main.Assets. Hook get_Texture generally: the original runs first
+// (its caches stay consistent for when the pack goes away), then any
+// TextureId whose canonical name the pack brings returns the pack texture
+// for that id. That covers the minimap frame, the equipment/coin/ammo slot
+// backs, boss-bar panels and any other layout panel the pack names the
+// same way; ids the pack does not bring keep the original texture.
 using GetTextureFn = void* (*)(void*, const MethodInfo*);
 GetTextureFn g_getTexture = nullptr;
 bool g_getTextureHooked = false;
 int32_t g_textureIdAt = -1;
-int g_packdiagFrameLogs = 0;
 
 std::string layoutTextureId(void* layout) {
     if (!layout || g_textureIdAt < 0) return {};
@@ -446,50 +458,84 @@ std::string layoutTextureId(void* layout) {
     return result;
 }
 
-void* getTextureHook(void* self, const MethodInfo* method) {
-    void* texture = g_getTexture(self, method);
-    if (!g_frameTexture) return texture;
-    const std::string id = canonical(layoutTextureId(self));
-    const bool isFrame = id == kMinimapFrameKey;
-    if (id.find("minimap") != std::string::npos && g_packdiagFrameLogs < 8) {
-        ++g_packdiagFrameLogs;
-        BL_INFO("packdiag minimap: TextureId %s original %p swap %d", id.c_str(), texture, isFrame ? 1 : 0);
-    }
-    return isFrame ? g_frameTexture : texture;
+// Bounded packdiag for ids the pack does not bring, filtered to the panels
+// under investigation: if the mobile id form differs from the pack path,
+// this log shows the real form instead of guessing aliases.
+void logUnknownLayoutId(const std::string& id) {
+    const bool watched = id.find("inventory") != std::string::npos || id.find("minimap") != std::string::npos ||
+                         id.find("boss") != std::string::npos || id.find("coin") != std::string::npos ||
+                         id.find("ammo") != std::string::npos || id.find("equipment") != std::string::npos;
+    if (!watched || g_layoutUnknownLogged.size() >= 24 || !g_layoutUnknownLogged.insert(id).second) return;
+    BL_INFO("packdiag layout: TextureId %s not in pack; keeping original", id.c_str());
 }
 
-// Decode the pack frame once here instead of inside the draw. Only the
-// Default style file counts; other Minimap style folders are left alone.
-void loadMinimapFrameTexture(std::vector<Candidate>& candidates) {
-    if (g_frameTexture) return;
-    for (auto& candidate : candidates) {
-        if (candidate.failed || candidate.path == g_framePath) continue;
+void* getTextureHook(void* self, const MethodInfo* method) {
+    void* texture = g_getTexture(self, method);
+    if (g_named.empty()) return texture;
+    const std::string id = canonical(layoutTextureId(self));
+    if (id.empty()) return texture;
+    auto cached = g_layoutTextures.find(id);
+    if (cached != g_layoutTextures.end())
+        return cached->second.texture ? cached->second.texture : texture;
+    if (!g_named.count(id)) {
+        logUnknownLayoutId(id);
+        return texture;
+    }
+    // First ask for a pack id: queue the decode for the tick (update, not
+    // inside the draw) and keep the original for this frame.
+    g_layoutTextures.emplace(id, LayoutTexture{});
+    return texture;
+}
+
+// Decode one queued layout texture from its pack candidates, in pack
+// priority order. A candidate that fails here is not marked failed for the
+// asset path: the same file may still apply as an asset, or vice versa.
+void loadLayoutTexture(const std::string& id, LayoutTexture& layout) {
+    auto candidates = g_named.find(id);
+    if (candidates == g_named.end()) {
+        layout.failed = true;
+        return;
+    }
+    for (auto& candidate : candidates->second) {
+        if (candidate.failed || candidate.path == layout.path) continue;
         int w = 0, h = 0;
         Il2CppObject* texture = content::loadPackTexture(candidate.path, &w, &h);
         uint32_t handle = texture ? il2cpp::api().gchandle_new(texture, false) : 0;
         if (!handle) {
             if (texture) content::destroyGameTexture(texture);
-            candidate.failed = true;
-            BL_WARN("Texture pack %s: could not load the minimap frame %s; keeping the original frame",
-                    candidate.uid.c_str(), candidate.name.c_str());
+            if (!layout.warned) {
+                layout.warned = true;
+                BL_WARN("Texture pack %s: could not load layout texture %s; keeping the original panel",
+                        candidate.uid.c_str(), candidate.name.c_str());
+            }
             continue;
         }
-        g_frameTexture = texture;
-        g_frameHandle = handle;
-        g_framePath = candidate.path;
-        BL_INFO("Texture pack %s: minimap frame %s (%dx%d) will replace the mobile map frame, scaled to its rectangle",
-                candidate.uid.c_str(), candidate.name.c_str(), w, h);
+        layout.texture = texture;
+        layout.handle = handle;
+        layout.path = candidate.path;
+        if (g_packdiagLayoutLogs < 32) {
+            ++g_packdiagLayoutLogs;
+            BL_INFO("packdiag layout: %s -> pack texture %p (%dx%d, %s)", id.c_str(), texture, w, h,
+                    candidate.name.c_str());
+        }
         return;
+    }
+    layout.failed = true;
+}
+
+void loadPendingLayoutTextures() {
+    for (auto& [id, layout] : g_layoutTextures) {
+        if (!layout.texture && !layout.failed) loadLayoutTexture(id, layout);
     }
 }
 
-void installMinimapFrameHooks() {
-    if (g_getTextureHooked) return;
+bool installLayoutHook() {
+    if (g_getTextureHooked) return true;
     Il2CppClass* layout = il2cpp::findClass({"", "Texture_Layout", {}});
     const MethodInfo* get = layout ? il2cpp::api().class_get_method_from_name(layout, "get_Texture", 0) : nullptr;
     g_textureIdAt = layout ? il2cpp::fieldOffset(layout, "TextureId") : -1;
     g_getTextureHooked = get && g_textureIdAt >= 0 && hook::install(get, getTextureHook, &g_getTexture);
-    if (!g_getTextureHooked) BL_WARN("Texture packs: Texture_Layout.get_Texture hook is unavailable; the minimap frame stays original");
+    return g_getTextureHooked;
 }
 
 using DrawFloatFn = void (*)(void*, void*, Vec2, NullableRect, uint32_t, float, Vec2, float, int32_t, float, const MethodInfo*);
@@ -598,13 +644,19 @@ void installHudDrawHooks() {
             g_batchEndHooked ? "installed" : "unavailable");
 }
 
-// Called from finish(), after the async load. No pack frame, no hooks.
-void prepareMinimapFrame() {
+// Called from finish(), after the async load. No pack, no hooks.
+void prepareLayoutAndDrawHooks() {
     installHudDrawHooks();
-    auto candidates = g_named.find(kMinimapFrameKey);
-    if (candidates == g_named.end()) return;
-    loadMinimapFrameTexture(candidates->second);
-    if (g_frameTexture) installMinimapFrameHooks();
+    if (!installLayoutHook())
+        BL_WARN("Texture packs: Texture_Layout.get_Texture hook is unavailable; GUI panels stay original");
+    // The minimap frame is the one layout id already proven on the phone;
+    // preload it here so it never flashes vanilla for a frame, exactly as
+    // before. Every other id loads lazily on first ask.
+    if (g_named.count(kMinimapFrameKey)) {
+        auto& layout = g_layoutTextures[kMinimapFrameKey];
+        if (!layout.texture && !layout.failed) loadLayoutTexture(kMinimapFrameKey, layout);
+    }
+    loadPendingLayoutTextures();
 }
 
 void installLoadHook() {
@@ -652,7 +704,7 @@ void finish() {
     g_queueStart = std::chrono::steady_clock::now();
     g_finished = true;
     drainQueue();
-    prepareMinimapFrame();
+    prepareLayoutAndDrawHooks();
 }
 }
 
@@ -663,6 +715,9 @@ void prepareTexturePacks(const std::string& root, const std::vector<ModSpec>& en
     if (g_active.empty()) return;
     index(g_active);
     installLoadHook();
+    // GUI panels can be asked for before finish(); queueing their ids from
+    // the start means they swap as soon as the tick decodes them.
+    installLayoutHook();
 }
 
 void configureTexturePacks(const std::string& root, const std::vector<ModSpec>& enabled) {
@@ -699,6 +754,7 @@ void tickTexturePacks() {
         if (packs.empty()) return;
         index(packs);
         installLoadHook();
+        installLayoutHook();
     }
     if (g_active.empty()) return;
     if (!g_finished) {
@@ -707,5 +763,6 @@ void tickTexturePacks() {
     }
     if (!g_queue.empty()) drainQueue();
     else sweep();
+    loadPendingLayoutTextures();
 }
 }
