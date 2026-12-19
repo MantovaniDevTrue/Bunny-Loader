@@ -3,6 +3,7 @@
 #include "content/common/ContentAssets.h"
 #include "il2cpp/Api.h"
 #include "il2cpp/Resolver.h"
+#include "il2cpp/Signature.h"
 #include <cassert>
 #include <cstdarg>
 #include <cstdlib>
@@ -13,6 +14,7 @@
 #include <string>
 #include <unistd.h>
 #include <thread>
+#include <sys/prctl.h>
 #include "hook/HookManager.h"
 
 struct FieldInfo { std::string name; Il2CppArray* array; };
@@ -25,9 +27,15 @@ int loads = 0, destroyed = 0, mismatches = 0;
 bool settled = false;
 std::vector<Il2CppObject*> namedAssets;
 void (*loadHook)(Il2CppObject*, const MethodInfo*) = nullptr;
+struct Install { void* replacement; };
+std::vector<Install> installs;
+std::vector<void*> drawnTextures;
+struct SimRect { int32_t x, y, w, h; };
+void (*simDrawHook)(void*, void*, SimRect, uint32_t, const MethodInfo*) = nullptr;
+Asset vanillaFrame = [] { Asset a; a.width = 272; a.height = 180; return a; }();
 auto** data(FieldInfo& f) { return static_cast<Il2CppObject**>(arrayData(f.array)); }
 void file(const std::filesystem::path& root, const std::string& pack, const std::string& name, const char* text) {
-    auto path = root / pack / "content/Images" / name;
+    auto path = root / pack / "Images" / name;
     std::filesystem::create_directories(path.parent_path());
     std::ofstream(path) << text;
 }
@@ -36,7 +44,14 @@ namespace bl::il2cpp {
 Api& api() {
     static Api a = [] {
         Api x;
-        x.field_static_get_value = [](FieldInfo* f, void* out) { *static_cast<Il2CppArray**>(out) = f->array; };
+        x.field_static_get_value = [](FieldInfo* f, void* out) {
+            if (f->name == "_isAsyncLoadComplete") *static_cast<bool*>(out) = settled;
+            else if (f->name == "showSplash") *static_cast<bool*>(out) = false;
+            else *static_cast<Il2CppArray**>(out) = f->array;
+        };
+        x.field_get_type = [](FieldInfo*) { return reinterpret_cast<const Il2CppType*>(1); };
+        x.class_from_il2cpp_type = [](const Il2CppType*) { return reinterpret_cast<Il2CppClass*>(1); };
+        x.class_get_element_class = [](Il2CppClass*) { return reinterpret_cast<Il2CppClass*>(1); };
         x.field_get_name = [](FieldInfo* f) { return f->name.c_str(); };
         x.gchandle_new = [](Il2CppObject* o, bool) { uint32_t h = nextHandle++; handles[h] = o; return h; };
         x.gchandle_free = [](uint32_t h) { assert(handles.erase(h) == 1); };
@@ -49,20 +64,49 @@ Api& api() {
 Il2CppClass* findClass(const TypeRef&) { return reinterpret_cast<Il2CppClass*>(1); }
 FieldInfo* findField(Il2CppClass*, std::string_view name) {
     auto it = fields.find(std::string(name));
-    return it == fields.end() ? nullptr : &it->second;
+    if (it != fields.end()) return &it->second;
+    if (name == "_isAsyncLoadComplete" || name == "showSplash")
+        return &fields.emplace(std::string(name), FieldInfo{std::string(name), nullptr}).first->second;
+    return nullptr;
+}
+int32_t fieldOffset(Il2CppClass*, std::string_view name) {
+    Asset probe;
+    const char* base = reinterpret_cast<const char*>(&probe);
+    return static_cast<int32_t>((name == "Width" ? reinterpret_cast<const char*>(&probe.width)
+                                                  : reinterpret_cast<const char*>(&probe.height)) - base);
+}
+Signature parseSignature(std::string_view) { return {}; }
+const MethodInfo* findMethodBySignature(Il2CppClass*, const Signature&, bool*, const MethodInfo**) {
+    return reinterpret_cast<const MethodInfo*>(1);
 }
 }
 namespace bl::hook {
 bool install(const MethodInfo*, void* replacement, void** original) {
-    loadHook = reinterpret_cast<void (*)(Il2CppObject*, const MethodInfo*)>(replacement);
-    *original = reinterpret_cast<void*>(+[](Il2CppObject*, const MethodInfo*) {});
+    // Install order in this test: asset load hook, then (only when a pack
+    // brings the minimap frame) GUIMap.DrawMap and SpriteBatch.Draw.
+    if (installs.empty()) {
+        loadHook = reinterpret_cast<void (*)(Il2CppObject*, const MethodInfo*)>(replacement);
+        *original = reinterpret_cast<void*>(+[](Il2CppObject*, const MethodInfo*) {});
+    } else if (installs.size() == 1) {
+        // The game's DrawMap: draws the frame, then something else, both
+        // through SpriteBatch.Draw(Texture2D, Rectangle, Color).
+        *original = reinterpret_cast<void*>(+[](void*, const MethodInfo*) {
+            simDrawHook(nullptr, &vanillaFrame, {0, 0, 200, 200}, 0, nullptr);
+            simDrawHook(nullptr, &vanillaFrame, {0, 0, 10, 10}, 0, nullptr);
+        });
+    } else {
+        *original = reinterpret_cast<void*>(+[](void*, void* texture, SimRect, uint32_t, const MethodInfo*) {
+            drawnTextures.push_back(texture);
+        });
+    }
+    installs.push_back({replacement});
     return true;
 }
 }
 namespace bl::runtime {
 bool contentSettled() { return settled; }
 namespace content {
-Il2CppObject* loadTextureAsset(const std::string& path, const unsigned char*, size_t, const std::string&, int* w, int* h) {
+Il2CppObject* loadPackTexture(const std::string& path, int* w, int* h) {
     ++loads;
     std::ifstream in(path);
     if (!(in >> *w >> *h)) return nullptr;
@@ -71,7 +115,9 @@ Il2CppObject* loadTextureAsset(const std::string& path, const unsigned char*, si
     return a;
 }
 bool textureAssetSize(Il2CppObject* o, int* w, int* h) {
-    auto* a = static_cast<Asset*>(static_cast<Asset*>(o)->value); *w = a->width; *h = a->height; return true;
+    auto* a = static_cast<Asset*>(static_cast<Asset*>(o)->value);
+    if (!a) return false;
+    *w = a->width; *h = a->height; return true;
 }
 Il2CppClass* textureAssetClass() { return reinterpret_cast<Il2CppClass*>(2); }
 std::string textureAssetName(Il2CppObject* o) { return static_cast<Asset*>(o)->name; }
@@ -82,7 +128,7 @@ bool replaceTextureAssetValue(Il2CppObject* o, Il2CppObject* value, Il2CppObject
     assert(value || state != 2); auto* a = static_cast<Asset*>(o); a->value = value; a->source = source; a->state = state; return true;
 }
 std::vector<Il2CppObject*> textureAssets() { return namedAssets; }
-void destroyTextureAsset(Il2CppObject* o) { ++destroyed; delete static_cast<Asset*>(o); }
+void destroyGameTexture(Il2CppObject* o) { ++destroyed; delete static_cast<Asset*>(o); }
 bool setTableElement(FieldInfo* f, int i, Il2CppObject* o) { data(*f)[i] = o; return true; }
 }
 }
@@ -92,6 +138,7 @@ void write(int, const char* fmt, ...) {
 }
 }
 int main() {
+    prctl(PR_SET_NAME, "UnityMain", 0, 0, 0);
     using bl::runtime::textures::targetFor;
     const std::map<std::string, std::string> names = {
         {"Item_1.png", "Item"}, {"NPC_1.png", "Npc"}, {"Projectile_1.png", "Projectile"},
@@ -116,6 +163,7 @@ int main() {
     std::map<std::string, Il2CppObject*> originals;
     for (const auto& [name, table] : names) {
         originals[table] = data(fields.at(table))[1];
+        static_cast<Asset*>(originals[table])->name = "Images/" + name.substr(0, name.size() - 4);
         file(root, "upper", name, "32 16");
         file(root, "lower", name, "48 16");
     }
@@ -125,28 +173,35 @@ int main() {
     file(root, "upper", "Misc/NPC_3.png", "100 100");
     file(root, "upper", "Item_1 (Alternative).png", "100 100");
     file(root, "script", "NPC_3.png", "100 100");
-    std::filesystem::create_symlink(root / "upper/content/Images/Item_1.png", root / "upper/content/Images/Item_3.png");
+    std::filesystem::create_symlink(root / "upper/Images/Item_1.png", root / "upper/Images/Item_3.png");
     auto* unchanged = data(fields.at("Npc"))[3];
+    static_cast<Asset*>(unchanged)->name = "Images/NPC_3";
     auto* restoredItem2 = data(fields.at("Item"))[2];
+    static_cast<Asset*>(restoredItem2)->name = "Images/Item_2";
     bl::runtime::configureTexturePacks(root.string(), {{"upper", "@texture"}, {"script", "main.js"}, {"lower", "@texture"}});
     bl::runtime::tickTexturePacks(); assert(loads == 0);
     settled = true; bl::runtime::tickTexturePacks();
-    for (const auto& [table, original] : originals) {
-        assert(data(fields.at(table))[1] != original);
-        assert(static_cast<Asset*>(data(fields.at(table))[1])->width == 32);
-    }
+    // Replacement swaps the asset Value when the game loads the asset.
+    for (const auto& [table, original] : originals) loadHook(original, nullptr);
+    loadHook(restoredItem2, nullptr);
+    for (const auto& [table, original] : originals)
+        assert(static_cast<Asset*>(static_cast<Asset*>(original)->value)->width == 32);
     assert(loads == static_cast<int>(names.size()) + 2);
     assert(mismatches == static_cast<int>(names.size()));
-    assert(data(fields.at("Npc"))[3] == unchanged);
-    assert(static_cast<Asset*>(data(fields.at("Item"))[2])->width == 16);
+    assert(static_cast<Asset*>(unchanged)->value == unchanged);
+    assert(static_cast<Asset*>(static_cast<Asset*>(restoredItem2)->value)->width == 16);
     bl::runtime::tickTexturePacks(); assert(loads == static_cast<int>(names.size()) + 2);
     bl::runtime::configureTexturePacks(root.string(), {{"lower", "@texture"}, {"upper", "@texture"}});
     bl::runtime::tickTexturePacks();
-    for (const auto& [table, original] : originals) assert(static_cast<Asset*>(data(fields.at(table))[1])->width == 48);
+    for (const auto& [table, original] : originals) loadHook(original, nullptr);
+    loadHook(restoredItem2, nullptr);
+    for (const auto& [table, original] : originals)
+        assert(static_cast<Asset*>(static_cast<Asset*>(original)->value)->width == 48);
     bl::runtime::configureTexturePacks(root.string(), {}); bl::runtime::tickTexturePacks();
-    for (const auto& [table, original] : originals) assert(data(fields.at(table))[1] == original);
-    assert(data(fields.at("Item"))[2] == restoredItem2);
+    for (const auto& [table, original] : originals) assert(static_cast<Asset*>(original)->value == original);
+    assert(static_cast<Asset*>(restoredItem2)->value == restoredItem2);
     assert(handles.empty()); assert(destroyed == 2 * (static_cast<int>(names.size()) + 1));
+    assert(installs.size() == 1); // no MinimapFrame.png anywhere: no map hooks
     Asset inventory, bestiary, npc, lazy, skipped, source;
     inventory.name = "Images/Inventory_Back"; inventory.source = &source;
     bestiary.name = "Images/UI/Bestiary/NPC_3";
@@ -160,24 +215,78 @@ int main() {
     file(root, "named-lower", "UI/Bestiary/NPC_3.png", "25 25");
     file(root, "named-upper", "UI/Minimap/Default/MinimapFrame.png", "200 200");
     file(root, "named-upper", "UI/Skipped.png", "30 30");
-    std::filesystem::create_directory_symlink(root / "named-upper/content/Images/UI", root / "named-upper/content/Images/Linked");
+    std::filesystem::create_directory_symlink(root / "named-upper/Images/UI", root / "named-upper/Images/Linked");
     bl::runtime::configureTexturePacks(root.string(), {{"named-upper", "@texture"}, {"named-lower", "@texture"}});
     int before = loads;
     bl::runtime::tickTexturePacks();
-    assert(loads == before + 3);
-    assert(static_cast<Asset*>(inventory.value)->width == 40 && inventory.source == nullptr);
+    assert(loads == before + 4); // inventory, bestiary corrupt+lower, minimap frame preload
+    assert(static_cast<Asset*>(inventory.value)->width == 40 && inventory.source == &source);
     assert(static_cast<Asset*>(bestiary.value)->width == 25 && npc.value == &npc);
     assert(lazy.value == nullptr && lazy.state == 0);
-    std::thread worker([&] { loadHook(&skipped, nullptr); }); worker.join();
+    std::thread worker([&] { prctl(PR_SET_NAME, "worker", 0, 0, 0); loadHook(&skipped, nullptr); }); worker.join();
     assert(skipped.value == &skipped);
     loadHook(&lazy, nullptr);
-    assert(static_cast<Asset*>(lazy.value)->width == 200 && loads == before + 4);
-    loadHook(&lazy, nullptr); assert(loads == before + 4);
+    assert(static_cast<Asset*>(lazy.value)->width == 200 && loads == before + 5);
+    loadHook(&lazy, nullptr); assert(loads == before + 5);
+    // Minimap frame: hooks installed, first Draw inside DrawMap swaps to the
+    // pack texture, the second draw and draws outside DrawMap stay vanilla.
+    assert(installs.size() == 3);
+    auto drawMapHook = reinterpret_cast<void (*)(void*, const MethodInfo*)>(installs[1].replacement);
+    simDrawHook = reinterpret_cast<decltype(simDrawHook)>(installs[2].replacement);
+    drawMapHook(nullptr, nullptr);
+    assert(drawnTextures.size() == 2);
+    assert(static_cast<Asset*>(drawnTextures[0])->width == 200 && drawnTextures[0] != &vanillaFrame);
+    assert(drawnTextures[1] == &vanillaFrame);
+    simDrawHook(nullptr, &vanillaFrame, {0, 0, 10, 10}, 0, nullptr);
+    assert(drawnTextures.back() == &vanillaFrame);
     bl::runtime::configureTexturePacks(root.string(), {}); bl::runtime::tickTexturePacks();
     assert(inventory.value == &inventory && inventory.source == &source);
     assert(bestiary.value == &bestiary && lazy.value == nullptr && lazy.state == 0 && handles.empty());
+    // Frame texture dropped with the packs: DrawMap draws vanilla again.
+    drawnTextures.clear();
+    drawMapHook(nullptr, nullptr);
+    assert(drawnTextures.size() == 2 && drawnTextures[0] == &vanillaFrame);
     namedAssets.clear();
-    for (auto& [name, f] : fields) { for (int i = 0; i < 4; ++i) delete static_cast<Asset*>(data(f)[i]); std::free(f.array); }
+    // HUD aliases: upper brings only Classic Heart + Fancy Star_Fill, lower
+    // brings the exact files for the other styles. Upper still wins every
+    // slot (pack priority), exact file wins inside the same pack.
+    Asset heart, heartFill, hpFill, mana, starFill, mpFill;
+    heart.name = "Images/Heart";
+    heartFill.name = "Images/UI/PlayerResourceSets/FancyClassic/Heart_Fill";
+    hpFill.name = "Images/UI/PlayerResourceSets/HorizontalBars/HP_Fill";
+    mana.name = "Images/Mana";
+    starFill.name = "Images/UI/PlayerResourceSets/FancyClassic/Star_Fill";
+    mpFill.name = "Images/UI/PlayerResourceSets/HorizontalBars/MP_Fill";
+    namedAssets = {&heart, &heartFill, &hpFill, &mana, &starFill, &mpFill};
+    file(root, "hud-upper", "Heart.png", "22 20");
+    file(root, "hud-upper", "UI/PlayerResourceSets/FancyClassic/Star_Fill.png", "24 24");
+    file(root, "hud-lower", "UI/PlayerResourceSets/FancyClassic/Heart_Fill.png", "26 24");
+    file(root, "hud-lower", "UI/PlayerResourceSets/HorizontalBars/HP_Fill.png", "30 10");
+    file(root, "hud-lower", "Mana.png", "20 20");
+    file(root, "hud-lower", "UI/PlayerResourceSets/HorizontalBars/MP_Fill.png", "32 10");
+    bl::runtime::configureTexturePacks(root.string(), {{"hud-upper", "@texture"}, {"hud-lower", "@texture"}});
+    bl::runtime::tickTexturePacks();
+    assert(static_cast<Asset*>(heart.value)->width == 22);
+    assert(static_cast<Asset*>(heartFill.value)->width == 22); // alias beats lower exact
+    assert(static_cast<Asset*>(hpFill.value)->width == 22);
+    assert(static_cast<Asset*>(mana.value)->width == 24);      // Star_Fill feeds Classic
+    assert(static_cast<Asset*>(starFill.value)->width == 24);
+    assert(static_cast<Asset*>(mpFill.value)->width == 24);
+    bl::runtime::configureTexturePacks(root.string(), {}); bl::runtime::tickTexturePacks();
+    assert(heart.value == &heart && heartFill.value == &heartFill && mana.value == &mana && handles.empty());
+    // Same pack with two styles: the exact file wins its own style.
+    file(root, "hud-both", "Heart.png", "22 20");
+    file(root, "hud-both", "UI/PlayerResourceSets/FancyClassic/Heart_Fill.png", "26 24");
+    bl::runtime::configureTexturePacks(root.string(), {{"hud-both", "@texture"}});
+    bl::runtime::tickTexturePacks();
+    assert(static_cast<Asset*>(heart.value)->width == 22);
+    assert(static_cast<Asset*>(heartFill.value)->width == 26);
+    assert(static_cast<Asset*>(hpFill.value)->width == 22); // Classic preferred as alias source
+    assert(mana.value == &mana && starFill.value == &starFill && mpFill.value == &mpFill);
+    bl::runtime::configureTexturePacks(root.string(), {}); bl::runtime::tickTexturePacks();
+    assert(handles.empty() && installs.size() == 6); // load + minimap 2 + HUD draw/end 3
+    namedAssets.clear();
+    for (auto& [name, f] : fields) { if (!f.array) continue; for (int i = 0; i < 4; ++i) delete static_cast<Asset*>(data(f)[i]); std::free(f.array); }
     std::filesystem::remove_all(root);
-    std::puts("texturepacks: routing, priority, corrupt fallback, bounds, isolation, reload, restore and GC handles: OK");
+    std::puts("texturepacks: routing, priority, corrupt fallback, bounds, isolation, reload, restore, GC handles, HUD aliases and minimap frame: OK");
 }
