@@ -486,7 +486,6 @@ fun PacotesTab(shell: Shell, onOpen: (String) -> Unit) {
         delay(MOVE_MS + 250L)
         animateMoves = false
     }
-    var aviso by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var asking by remember { mutableStateOf(false) }
     var selecting by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
@@ -502,7 +501,7 @@ fun PacotesTab(shell: Shell, onOpen: (String) -> Unit) {
     ) { uris ->
         if (uris.size == 1) {
             shell.importPackage(uris[0]) { result ->
-                aviso = result.fold(
+                shell.importNotice = result.fold(
                     onSuccess = { tr("InstalledCount", it.nameFor(UiLocalization.language)) to true },
                     onFailure = {
                         if (it is ImportCancelled) tr("ImportCancelled") to true
@@ -517,13 +516,9 @@ fun PacotesTab(shell: Shell, onOpen: (String) -> Unit) {
                     failures.take(3).forEach { append("\n").append(it) }
                     if (failures.size > 3) append("\n").append(tr("ImportFailedMore", failures.size - 3))
                 }
-                aviso = summary to failures.isEmpty()
+                shell.importNotice = summary to failures.isEmpty()
             }
         }
-    }
-    shell.importProgress?.let { ImportProgressDialog(it) }
-    shell.pendingUpdate?.let { pkg ->
-        UpdateImportDialog(pkg.manifest, pkg.installed ?: pkg.manifest, shell::answerUpdate)
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -589,7 +584,7 @@ fun PacotesTab(shell: Shell, onOpen: (String) -> Unit) {
                 }
             }
         }
-        aviso?.let { (texto, ok) ->
+        shell.importNotice?.let { (texto, ok) ->
             PixelText(texto, size = Ts.Small, color = if (ok) Bl.TextDim else Bl.Bad,
                 modifier = Modifier.padding(start = EdgePad, end = EdgePad, top = 6.dp))
         }
@@ -1108,21 +1103,7 @@ private fun Empty(text: String) {
 }
 
 @Composable
-private fun ImportProgressDialog(progress: Float) {
-    val pct = (progress.coerceIn(0f, 1f) * 100).toInt()
-    PixelDialog(tr("ImportingPackage"), onDismiss = {}) {
-        Box(Modifier.fillMaxWidth().height(22.dp).pixelPanel(Bl.FrameFill, raised = false)) {
-            Box(
-                Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(22.dp).padding(4.dp)
-                    .background(Bl.Good),
-            )
-        }
-        PixelText(tr("PercentDone", pct), size = Ts.Body, color = Bl.TextDim)
-    }
-}
-
-@Composable
-private fun UpdateImportDialog(file: ModManifest, installed: ModManifest, onAnswer: (Boolean) -> Unit) {
+internal fun UpdateImportDialog(file: ModManifest, installed: ModManifest, onAnswer: (Boolean) -> Unit) {
     PixelDialog(tr("UpdateModQuestion"), onDismiss = { onAnswer(false) }) {
         PixelText(tr("AlreadyInstalled", installed.nameFor(UiLocalization.language)), size = Ts.Body)
         PixelText(tr("InstalledVersionAndFile", installed.version, file.version),
