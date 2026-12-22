@@ -53,7 +53,7 @@ class Catalog(private val context: Context) {
             Entry(
                 manifest = manifest,
                 assetDir = base,
-                sizeBytes = treeSize(base),
+                sizeBytes = cachedAssetSize(base),
                 previews = previews,
                 iconAsset = ICONS.firstOrNull { it in files }?.let { "$base/$it" },
                 bannerAsset = BANNERS.firstOrNull { it in files }?.let { "$base/$it" },
@@ -97,7 +97,8 @@ class Catalog(private val context: Context) {
         staging.deleteRecursively()
         check(staging.mkdirs()) { "cannot create ${staging.path}" }
         var copied = 0L
-        val total = entry.sizeBytes.coerceAtLeast(1L)
+        val total = (if (entry.sizeBytes > 0) entry.sizeBytes else computeAssetSize(entry.assetDir))
+            .coerceAtLeast(1L)
         try {
             copyTree(entry.assetDir, staging) { bytes ->
                 copied += bytes
@@ -153,6 +154,29 @@ class Catalog(private val context: Context) {
         if (allCopied) prefs.edit().putLong(APP_STAMP, stamp).apply()
     }
 
+    // Built-in sizes come from cache (-1 = not measured yet, shown as "…");
+    // walking every asset tree held up startup. Shell fills misses async.
+    private val sizePrefs by lazy {
+        context.getSharedPreferences("mod_sizes", Context.MODE_PRIVATE)
+    }
+
+    private fun assetStamp(): Long = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+    }.getOrDefault(0L)
+
+    private fun cachedAssetSize(base: String): Long {
+        val raw = sizePrefs.getString("asset:$base", null) ?: return -1L
+        val split = raw.lastIndexOf('|')
+        if (split <= 0 || raw.substring(0, split).toLongOrNull() != assetStamp()) return -1L
+        return raw.substring(split + 1).toLongOrNull() ?: -1L
+    }
+
+    fun computeAssetSize(base: String): Long {
+        val size = treeSize(base)
+        sizePrefs.edit().putString("asset:$base", "${assetStamp()}|$size").apply()
+        return size
+    }
+
     fun fromDisk(manifest: ModManifest, dir: File, knownSize: Long? = null): Entry {
         val shots = THUMBS.map { File(dir, it) }.firstOrNull { it.isDirectory }
         return Entry(
@@ -171,12 +195,13 @@ class Catalog(private val context: Context) {
 
     fun loadBitmap(path: String): ImageBitmap? = loadBitmap(path, 1024)
 
-    fun loadIconBitmap(path: String): ImageBitmap? = loadBitmap(path, 256)
+    // 192px covers the 64dp slot at ~3x; 256 only cost memory/upload on scroll.
+    fun loadIconBitmap(path: String): ImageBitmap? = loadBitmap(path, ICON_SIDE)
 
     fun loadAvatarBitmap(path: String): ImageBitmap? = loadBitmap(path, 192)
 
     fun cachedIconBitmap(path: String): ImageBitmap? =
-        lastKeys["256:$path"]?.let { (media.peek(it) as? Still)?.image }
+        lastKeys["$ICON_SIDE:$path"]?.let { (media.peek(it) as? Still)?.image }
 
     fun loadBlurredIcon(path: String, icon: ImageBitmap): ImageBitmap? =
         (media.get("blur:${cacheKey(path)}") {
@@ -221,7 +246,7 @@ class Catalog(private val context: Context) {
         }
     }
 
-    fun loadAnimation(path: String, maxSide: Int = 256, maxPixels: Int = 1_000_000): IconAnimation? =
+    fun loadAnimation(path: String, maxSide: Int = ICON_SIDE, maxPixels: Int = 1_000_000): IconAnimation? =
         (media.get("gif:$maxSide:${cacheKey(path)}") {
             val bytes = runCatching {
                 openImage(path).use { input ->
@@ -319,6 +344,7 @@ class Catalog(private val context: Context) {
         const val BANNER = "banner.png"
         val BANNERS = listOf("banner.gif", BANNER, "banner.webp", "banner.jpg", "banner.jpeg")
         val IMAGE_EXTENSIONS = listOf("png", "gif", "webp", "jpg", "jpeg", "bmp")
+        private const val ICON_SIDE = 192
         private const val PAGE_GIF_SIDE = 512
         private const val BLUR_SIDE = 12
         private const val VIEWER_SIDE = 2048

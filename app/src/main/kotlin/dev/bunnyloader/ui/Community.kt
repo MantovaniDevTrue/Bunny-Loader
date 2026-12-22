@@ -1,10 +1,5 @@
 package dev.bunnyloader.ui
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +8,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -25,16 +25,31 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.dp
 import dev.bunnyloader.R
+import kotlinx.coroutines.delay
 
 const val DISCORD_URL = "https://discord.gg/uPFkuJXMJz"
 
 @Composable
 fun DiscordCard(modifier: Modifier = Modifier) {
     val uriHandler = LocalUriHandler.current
-    val paused = LocalAnimationsPaused.current
-    val bob = rememberInfiniteTransition(label = "discord")
-    val lift by bob.animateFloat(0f, 1f,
-        infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "discord sobe")
+    val isPaused = LocalAnimationsPaused.current
+    val paused by remember(isPaused) { derivedStateOf { isPaused() } }
+    // Steps 0,1,2,1 every 450ms: same bob, no infinite transition ticking
+    // at vsync while hidden or scrolling.
+    var lift by remember { mutableIntStateOf(0) }
+    LaunchedEffect(paused) {
+        if (paused) {
+            lift = 0
+        } else {
+            val steps = intArrayOf(0, 1, 2, 1)
+            var i = 0
+            while (true) {
+                delay(450)
+                i = (i + 1) % steps.size
+                lift = steps[i]
+            }
+        }
+    }
     val step = with(LocalDensity.current) { 1.dp.toPx() }
     PixelCard(modifier.fillMaxWidth(), fill = Bl.Discord, onClick = {
         runCatching { uriHandler.openUri(DISCORD_URL) }
@@ -49,7 +64,7 @@ fun DiscordCard(modifier: Modifier = Modifier) {
                     contentDescription = "Discord",
                     filterQuality = FilterQuality.None,
                     modifier = Modifier.size(52.dp, 36.dp).graphicsLayer {
-                        translationY = if (paused()) 0f else -kotlin.math.round(lift * 2f) * step
+                        translationY = -lift * step
                     },
                 )
             }

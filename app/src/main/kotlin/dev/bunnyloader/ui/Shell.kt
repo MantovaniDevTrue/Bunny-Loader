@@ -252,7 +252,22 @@ class Shell(context: Context) {
             } catch (e: Exception) {
                 packageError = e.message ?: tr("PackagesPrepareFailed")
             }
+            fillEmbeddedSizes()
             rescan()
+        }
+    }
+
+    private fun fillEmbeddedSizes() {
+        val missing = entries.filter { it.sizeBytes < 0 }
+        if (missing.isEmpty()) return
+        scope.launch {
+            val sizes = withContext(Dispatchers.IO) {
+                missing.associate { it.uid to runCatching { catalog.computeAssetSize(it.assetDir) }.getOrDefault(-1L) }
+            }
+            entries = entries.map { entry ->
+                sizes[entry.uid]?.takeIf { it >= 0 && entry.sizeBytes < 0 }
+                    ?.let { entry.copy(sizeBytes = it) } ?: entry
+            }
         }
     }
 

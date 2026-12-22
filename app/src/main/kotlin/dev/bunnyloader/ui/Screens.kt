@@ -588,12 +588,15 @@ private const val NEW_BADGE_FADE_MS = 220
 internal object NewBadgeClock {
     private const val SHOW_MS = 10L * 60 * 1000
     private var prefs: android.content.SharedPreferences? = null
+    private val seenCache = HashMap<String, Long>()
 
     fun remainingMs(context: android.content.Context, uid: String): Long {
         val store = prefs ?: context.applicationContext
             .getSharedPreferences("new_badges", android.content.Context.MODE_PRIVATE).also { prefs = it }
         val now = System.currentTimeMillis()
-        val seen = store.getLong(uid, 0L).takeIf { it > 0 } ?: now.also { store.edit().putLong(uid, it).apply() }
+        val seen = seenCache.getOrPut(uid) {
+            store.getLong(uid, 0L).takeIf { it > 0 } ?: now.also { store.edit().putLong(uid, it).apply() }
+        }
         return (seen + SHOW_MS - now).coerceAtLeast(0)
     }
 }

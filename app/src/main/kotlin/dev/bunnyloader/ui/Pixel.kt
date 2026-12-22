@@ -55,8 +55,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
@@ -119,22 +117,18 @@ fun PixelText(
     align: TextAlign? = null,
     minLines: Int = 1,
 ) {
-    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    // Shadow instead of 4 extra drawText passes per text on every scroll frame.
     Text(
-        text, color = color,
-        modifier = modifier.drawBehind {
-            val measured = layout ?: return@drawBehind
-            for ((dx, dy) in OUTLINE_OFFSETS) {
-                drawText(measured, color = outline, topLeft = Offset(dx.dp.toPx(), dy.dp.toPx()))
-            }
-        },
-        fontFamily = PixelFont, fontSize = size.sp,
+        text, color = color, modifier = modifier,
+        style = androidx.compose.ui.text.TextStyle(
+            fontFamily = PixelFont, fontSize = size.sp,
+            shadow = androidx.compose.ui.graphics.Shadow(
+                color = outline, offset = Offset(1f, 1f), blurRadius = 0f,
+            ),
+        ),
         maxLines = maxLines, minLines = minLines, overflow = overflow, textAlign = align,
-        onTextLayout = { layout = it },
     )
 }
-
-private val OUTLINE_OFFSETS = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)
 
 enum class PixelCorner(internal vararg val steps: Int) {
     NONE(), SMALL(2, 1), LARGE(4, 2, 1, 1);
@@ -185,33 +179,38 @@ fun Modifier.pixelPanel(
 ): Modifier = drawWithCache {
     val b = ArtPixel.toPx()
     val shape = if (corner == PixelCorner.NONE) null else steppedOutline(size, b, corner)
-    val stroke = Stroke(b * 2)
+    val inset = if (corner == PixelCorner.NONE) null
+        else steppedOutline(Size(size.width - 2 * b, size.height - 2 * b), b, corner)
     onDrawBehind {
+        // No clipPath (save/clip per panel): filled outline, stepped inset
+        // fill, bevels shortened at the corners.
         val w = size.width
         val h = size.height
-        val body: DrawScope.() -> Unit = {
-            if (shape == null) drawRect(outline)
-            val inner = Size(w - 2 * b, h - 2 * b)
-            if (gradient) {
-                drawRect(
-                    Brush.verticalGradient(
-                        listOf(fill.mix(light, 0.22f), fill, fill.mix(Bl.Night, 0.18f)),
-                        startY = b, endY = h - b,
-                    ),
-                    Offset(b, b), inner,
-                )
-            } else {
-                drawRect(fill, Offset(b, b), inner)
-            }
-            val top = if (raised) light else dark
-            val bottom = if (raised) dark else light
-            drawRect(top, Offset(b, b), Size(w - 2 * b, b))
-            drawRect(top, Offset(b, b), Size(b, h - 2 * b))
-            drawRect(bottom, Offset(b, h - 2 * b), Size(w - 2 * b, b))
-            drawRect(bottom, Offset(w - 2 * b, b), Size(b, h - 2 * b))
-            if (shape != null) drawPath(shape, outline, style = stroke)
+        if (shape == null) drawRect(outline) else drawPath(shape, outline)
+        val inner = Size(w - 2 * b, h - 2 * b)
+        if (gradient) {
+            drawRect(
+                Brush.verticalGradient(
+                    listOf(fill.mix(light, 0.22f), fill, fill.mix(Bl.Night, 0.18f)),
+                    startY = b, endY = h - b,
+                ),
+                Offset(b, b), inner,
+            )
+        } else if (inset == null) {
+            drawRect(fill, Offset(b, b), inner)
+        } else {
+            drawContext.canvas.save()
+            drawContext.canvas.translate(b, b)
+            drawPath(inset, fill)
+            drawContext.canvas.restore()
         }
-        if (shape == null) body() else clipPath(shape) { body() }
+        val top = if (raised) light else dark
+        val bottom = if (raised) dark else light
+        val cut = if (shape == null) 0f else b * corner.steps.size
+        drawRect(top, Offset(b + cut, b), Size(w - 2 * b - 2 * cut, b))
+        drawRect(top, Offset(b, b + cut), Size(b, h - 2 * b - 2 * cut))
+        drawRect(bottom, Offset(b + cut, h - 2 * b), Size(w - 2 * b - 2 * cut, b))
+        drawRect(bottom, Offset(w - 2 * b, b + cut), Size(b, h - 2 * b - 2 * cut))
     }
 }
 
