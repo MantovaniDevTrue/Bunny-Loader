@@ -469,5 +469,8 @@
   "SteamTagOther": "Khác",
   "SteamLoading": "Loading Steam Workshop...",
   "SteamNoResults": "No public packs found.",
-  "SteamImported": "%1$s imported from Steam."
+  "SteamImported": "%1$s imported from Steam.",
+  "ModpackInvalid": "Invalid .blpack file, nothing was imported.",
+  "ModpackUnknownFormat": "Unknown .blpack format version, nothing was imported.",
+  "ModpackBadItem": "Malformed item in the .blpack, nothing was imported."
 }

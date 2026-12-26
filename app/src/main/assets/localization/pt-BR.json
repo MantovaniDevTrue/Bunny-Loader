@@ -469,5 +469,8 @@
   "SteamTagOther": "Outros",
   "SteamLoading": "Carregando Oficina Steam...",
   "SteamNoResults": "Nenhum pack público encontrado.",
-  "SteamImported": "%1$s importado da Steam."
+  "SteamImported": "%1$s importado da Steam.",
+  "ModpackInvalid": "Arquivo .blpack inválido, nada foi importado.",
+  "ModpackUnknownFormat": "Versão de formato .blpack desconhecida, nada foi importado.",
+  "ModpackBadItem": "Item malformado no .blpack, nada foi importado."
 }
