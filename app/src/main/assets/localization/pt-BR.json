@@ -501,5 +501,14 @@
   "SelectModpacks": "Selecionar modpacks",
   "DeleteModpacksConfirm": "Excluir %1$s modpacks? Não dá para desfazer.",
   "ModpacksDeleted": "%1$s modpacks excluídos.",
-  "ModpackDeleteFailed": "Não deu para excluir os modpacks."
+  "ModpackDeleteFailed": "Não deu para excluir os modpacks.",
+  "ModpackExport": "Exportar",
+  "ModpackImport": "Importar .blpack",
+  "ModpackExported": "Modpack \"%1$s\" exportado.",
+  "ModpackImported": "Modpack \"%1$s\" importado.",
+  "ModpackDownload": "Baixar e ligar: %1$s",
+  "ModpackDownloadFailed": "Modpack aplicado, mas não deu para baixar: %1$s",
+  "ModpackInstall": "Instalar do arquivo e ligar: %1$s",
+  "ModpackUpdate": "Atualizar do arquivo e ligar: %1$s",
+  "ModpackExportMissing": "Não exportado: %1$s não está instalado e não tem arquivo embutido neste modpack."
 }

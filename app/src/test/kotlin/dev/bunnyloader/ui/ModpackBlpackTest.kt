@@ -188,4 +188,44 @@ class ModpackBlpackTest {
         assertEquals(listOf(pack.name), store.list().map { it.name })
     }
 
+
+    @Test fun exportMimeKeepsBlpackExtension() {
+        // "application/zip" fazia o Android acrescentar ".zip" ao nome.
+        assertEquals("application/octet-stream", BLPACK_MIME)
+        assertTrue(blpackFileName("Meu Pack").endsWith(".blpack"))
+    }
+
+
+    @Test fun fileNameIsAsciiSafe() {
+        assertEquals("Meu-Pack.blpack", blpackFileName("Meu Pack!"))
+        assertEquals("Acao.blpack", blpackFileName("Ação"))
+        assertEquals("modpack.blpack", blpackFileName("!!!"))
+    }
+
+
+    @Test fun embeddedSurvivesStoreRoundTrip() {
+        val file = Files.createTempFile("store", ".json").toFile()
+        val store = ModpackStore(file)
+        val withEmbedded = pack.copy(
+            embeddedFiles = mapOf("uid-1" to "/data/uid-1.bl"),
+            embeddedVersions = mapOf("uid-1" to "1.3.6"),
+            badEmbedded = listOf("Quebrado"), dllOnlyEmbedded = listOf("SoDll"))
+        store.save(withEmbedded)
+        assertEquals(withEmbedded, store.list().single())
+    }
+
+    @Test fun uidTraversalIsBadItem() {
+        val bad = Modpack("X", listOf(ModpackItem("../evil", "E", "1", "mod")))
+        val e = assertThrows(BlpackException::class.java) { parseBlpack(blpackText(bad)) }
+        assertEquals("ModpackBadItem", e.key)
+    }
+
+    @Test fun containerWithTwoEmbeddedKeepsBoth() {
+        val parsed = parseBlpackContainer(containerFile(mapOf(
+            "uid-1" to packageBytes("uid-1", "1.3.6"),
+            "uid-2" to packageBytes("uid-2", "2.0"))),
+            Files.createTempDirectory("e").toFile())
+        assertEquals(setOf("uid-1", "uid-2"), parsed.embeddedFiles.keys)
+        assertEquals(emptyList<String>(), parsed.badEmbedded)
+    }
 }

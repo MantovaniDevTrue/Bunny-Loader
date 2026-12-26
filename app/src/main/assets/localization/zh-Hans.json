@@ -501,5 +501,14 @@
   "SelectModpacks": "选择整合包",
   "DeleteModpacksConfirm": "删除 %1$s 个整合包？无法撤销。",
   "ModpacksDeleted": "已删除 %1$s 个整合包。",
-  "ModpackDeleteFailed": "无法删除整合包。"
+  "ModpackDeleteFailed": "无法删除整合包。",
+  "ModpackExport": "Export",
+  "ModpackImport": "Import .blpack",
+  "ModpackExported": "Modpack \"%1$s\" exported.",
+  "ModpackImported": "Modpack \"%1$s\" imported.",
+  "ModpackDownload": "Download and turn on: %1$s",
+  "ModpackDownloadFailed": "Modpack applied, but could not download: %1$s",
+  "ModpackInstall": "从文件安装并启用：%1$s",
+  "ModpackUpdate": "从文件更新并启用：%1$s",
+  "ModpackExportMissing": "未导出：%1$s 未安装，且此整合包中没有内嵌文件。"
 }

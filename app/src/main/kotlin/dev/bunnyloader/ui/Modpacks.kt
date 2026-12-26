@@ -2,6 +2,8 @@ package dev.bunnyloader.ui
 
 import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.Alignment
@@ -80,16 +82,28 @@ class ModpackStore internal constructor(private val file: File) {
                 put("version", item.version); put("kind", item.kind)
             })
         }
+        if (pack.embeddedFiles.isNotEmpty()) {
+            putJsonObject("embeddedFiles") { for ((k, v) in pack.embeddedFiles) put(k, v) }
+            putJsonObject("embeddedVersions") { for ((k, v) in pack.embeddedVersions) put(k, v) }
+            putJsonArray("badEmbedded") { for (n in pack.badEmbedded) add(JsonPrimitive(n)) }
+            putJsonArray("dllOnlyEmbedded") { for (n in pack.dllOnlyEmbedded) add(JsonPrimitive(n)) }
+        }
     }
 
     private fun parsePack(obj: JsonObject): Modpack {
         val items = obj["items"] as? JsonArray ?: JsonArray(emptyList())
+        fun strMap(key: String) = (obj[key] as? JsonObject)?.mapValues {
+            it.value.jsonPrimitive.contentOrNull.orEmpty() }?.filterValues { it.isNotBlank() }
+            ?: emptyMap()
+        fun strList(key: String) = (obj[key] as? JsonArray)
+            ?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
         return Modpack(obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty(), items.mapNotNull { element ->
                 val i = element as? JsonObject ?: return@mapNotNull null
                 fun field(key: String) = i[key]?.jsonPrimitive?.contentOrNull.orEmpty()
                 if (field("uid").isBlank()) null else ModpackItem(field("uid"),
                     field("name"), field("version"), field("kind").ifBlank { "mod" })
-            })
+            }, strMap("embeddedFiles"), strMap("embeddedVersions"),
+            strList("badEmbedded"), strList("dllOnlyEmbedded"))
     }
 
     fun list(): List<Modpack> = try {
@@ -205,7 +219,8 @@ fun parseBlpack(text: String): Modpack {
             return value
         }
         val uid = field("uid", 128)
-        if (uid.isBlank() || !seen.add(uid)) throw BlpackException("ModpackBadItem")
+        if (!uid.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")) || !seen.add(uid))
+            throw BlpackException("ModpackBadItem")
         ModpackItem(uid, field("name", 120).ifBlank { uid },
             field("version", 32), field("kind", 32).ifBlank { "mod" })
     }
@@ -381,6 +396,33 @@ fun ModpacksDialog(shell: Shell, onDismiss: () -> Unit) {
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
     val preview = previewOf?.let { previewModpack(it, shell.packages, shell.enabled, shell.remote) }
+    var exporting by remember { mutableStateOf<Modpack?>(null) }
+    val exporter = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(BLPACK_MIME)
+    ) { uri ->
+        val pack = exporting; exporting = null
+        if (uri != null && pack != null) {
+            val resultado = shell.exportModpack(pack, uri); avisoErro = resultado.isFailure
+            aviso = resultado.fold(
+                onSuccess = { tr("ModpackExported", pack.name) },
+                onFailure = { tr("Failed", it.message) },
+            )
+        }
+    }
+    val importer = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            shell.importModpack(uri).fold(
+                onSuccess = { pack ->
+                    avisoErro = false; aviso = tr("ModpackImported", pack.name)
+                    previewOf = pack
+                },
+                onFailure = { avisoErro = true
+                    aviso = tr((it as? BlpackException)?.key ?: "ModpackInvalid") },
+            )
+        }
+    }
     remember { shell.refreshRemote(); true }
     PixelDialog(tr("Modpacks"), { if (!shell.modpackBusy) onDismiss() }) {
         Column(
@@ -401,6 +443,10 @@ fun ModpacksDialog(shell: Shell, onDismiss: () -> Unit) {
                         cursorBrush = SolidColor(Bl.PressedText), modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                PixelButton(tr("ModpackImport"), {
+                    importer.launch(arrayOf("*/*"))
+                }, Modifier.fillMaxWidth(), icon = dev.bunnyloader.R.drawable.ic_folder,
+                    fontSize = Ts.Body)
                 PixelButton(tr("ModpackSave"), {
                     if (name.isNotBlank()) {
                         shell.saveModpack(name.trim())
@@ -461,8 +507,15 @@ fun ModpacksDialog(shell: Shell, onDismiss: () -> Unit) {
                                 modifier = Modifier.weight(1f))
                         }
                         if (!selecting) {
-                            PixelButton(tr("ModpackApply"), { previewOf = pack },
-                                Modifier.fillMaxWidth(), fontSize = Ts.Body)
+                            Row(Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PixelButton(tr("ModpackExport"), {
+                                    exporting = pack
+                                    exporter.launch(blpackFileName(pack.name))
+                                }, Modifier.weight(1f), fontSize = Ts.Body)
+                                PixelButton(tr("ModpackApply"), { previewOf = pack },
+                                    Modifier.weight(1f), fontSize = Ts.Body)
+                            }
                         }
                     }
                 }
@@ -493,6 +546,13 @@ fun ModpacksDialog(shell: Shell, onDismiss: () -> Unit) {
                 PixelText(tr("ModpackPreview", previewOf!!.name), size = Ts.Body, color = Bl.PressedText)
                 for (name in preview.turnOn) {
                     PixelText(tr("ModpackTurnOn", name), size = Ts.Small, color = Bl.DragBorder)
+                }
+                for (name in preview.install) PixelText(tr("ModpackInstall", name),
+                    size = Ts.Small, color = Bl.DragBorder)
+                for (name in preview.update) PixelText(tr("ModpackUpdate", name),
+                    size = Ts.Small, color = Bl.DragBorder)
+                for (name in preview.download) {
+                    PixelText(tr("ModpackDownload", name), size = Ts.Small, color = Bl.DragBorder)
                 }
                 for (name in preview.turnOff) {
                     PixelText(tr("ModpackTurnOff", name), size = Ts.Small, color = Bl.TurnOffText)

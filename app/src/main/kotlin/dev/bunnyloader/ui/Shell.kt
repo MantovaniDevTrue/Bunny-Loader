@@ -949,8 +949,17 @@ class Shell(context: Context) {
     fun exportModpack(pack: Modpack, uri: Uri): Result<Unit> = runCatching {
         val byUid = packages.associateBy { it.uid }
         val items = pack.items.map { byUid[it.uid]?.let { e -> it.copy(version = e.manifest.version) } ?: it }
-        val embedded = items.filter { it.uid in byUid }
-            .associate { it.uid to { o: java.io.OutputStream -> repo.writePackageZip(it.uid, o) } }
+        val missing = items.filter { it.uid !in byUid &&
+            pack.embeddedFiles[it.uid]?.let { f -> java.io.File(f).isFile } != true }
+        require(missing.isEmpty()) {
+            tr("ModpackExportMissing", missing.joinToString(", ") { it.name }) }
+        val embedded = items.associate { item ->
+            item.uid to { o: java.io.OutputStream ->
+                if (item.uid in byUid) repo.writePackageZip(item.uid, o)
+                else java.io.File(pack.embeddedFiles.getValue(item.uid))
+                    .inputStream().use { it.copyTo(o); Unit }
+            }
+        }
         val out = sourceContext.contentResolver.openOutputStream(uri, "wt")
             ?: error("no output stream")
         out.use { writeBlpack(pack.copy(items = items), embedded, it) }
@@ -975,7 +984,8 @@ class Shell(context: Context) {
         }
         val magic = temp.inputStream().use { byteArrayOf(it.read().toByte(), it.read().toByte()) }
         val pack = if (magic.contentEquals(byteArrayOf(0x50, 0x4B))) {
-            val dest = java.io.File(sourceContext.cacheDir, "modpack-embedded/${System.currentTimeMillis()}")
+            val dest = java.io.File(sourceContext.filesDir,
+                "modpack-embedded/${System.currentTimeMillis()}")
             parseBlpackContainer(temp, dest)
         } else {
             if (total > BLPACK_MAX_BYTES) throw BlpackException("ModpackTooLarge")

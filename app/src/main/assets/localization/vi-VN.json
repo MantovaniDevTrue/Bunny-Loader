@@ -501,5 +501,14 @@
   "SelectModpacks": "Chọn modpack",
   "DeleteModpacksConfirm": "Xóa %1$s modpack? Không thể hoàn tác.",
   "ModpacksDeleted": "Đã xóa %1$s modpack.",
-  "ModpackDeleteFailed": "Không xóa được modpack."
+  "ModpackDeleteFailed": "Không xóa được modpack.",
+  "ModpackExport": "Export",
+  "ModpackImport": "Import .blpack",
+  "ModpackExported": "Modpack \"%1$s\" exported.",
+  "ModpackImported": "Modpack \"%1$s\" imported.",
+  "ModpackDownload": "Download and turn on: %1$s",
+  "ModpackDownloadFailed": "Modpack applied, but could not download: %1$s",
+  "ModpackInstall": "Cài từ tệp và bật: %1$s",
+  "ModpackUpdate": "Cập nhật từ tệp và bật: %1$s",
+  "ModpackExportMissing": "Không xuất được: %1$s chưa được cài và không có tệp nhúng trong modpack này."
 }

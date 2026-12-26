@@ -416,15 +416,16 @@ class ModRepository(private val context: Context) {
                 "arquivo fora da pasta do mod: ${file.name}"
             }
         }
-        ZipOutputStream(output).use { zip ->
-            files.forEach { file ->
-                val name = dir.toPath().relativize(file.toPath()).toString()
-                    .replace(File.separatorChar, '/')
-                zip.putNextEntry(ZipEntry(name))
-                file.inputStream().use { it.copyTo(zip) }
-                zip.closeEntry()
-            }
+        // Sem use{}: fechar aqui fecharia o .blpack que contem este .bl.
+        val zip = ZipOutputStream(output)
+        files.forEach { file ->
+            val name = dir.toPath().relativize(file.toPath()).toString()
+                .replace(File.separatorChar, '/')
+            zip.putNextEntry(ZipEntry(name))
+            file.inputStream().use { it.copyTo(zip) }
+            zip.closeEntry()
         }
+        zip.finish()
     }
 
     fun setEnabled(id: String, enabled: Boolean) {

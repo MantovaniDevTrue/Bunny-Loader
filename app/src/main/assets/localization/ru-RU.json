@@ -501,5 +501,14 @@
   "SelectModpacks": "Выбрать модпаки",
   "DeleteModpacksConfirm": "Удалить модпаки (%1$s)? Это нельзя отменить.",
   "ModpacksDeleted": "Удалено модпаков: %1$s.",
-  "ModpackDeleteFailed": "Не удалось удалить модпаки."
+  "ModpackDeleteFailed": "Не удалось удалить модпаки.",
+  "ModpackExport": "Export",
+  "ModpackImport": "Import .blpack",
+  "ModpackExported": "Modpack \"%1$s\" exported.",
+  "ModpackImported": "Modpack \"%1$s\" imported.",
+  "ModpackDownload": "Download and turn on: %1$s",
+  "ModpackDownloadFailed": "Modpack applied, but could not download: %1$s",
+  "ModpackInstall": "Установить из файла и включить: %1$s",
+  "ModpackUpdate": "Обновить из файла и включить: %1$s",
+  "ModpackExportMissing": "Не экспортировано: %1$s не установлен и не имеет встроенного файла в этом модпаке."
 }

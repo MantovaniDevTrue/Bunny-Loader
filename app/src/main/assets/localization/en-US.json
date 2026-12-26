@@ -501,5 +501,14 @@
   "SelectModpacks": "Select modpacks",
   "DeleteModpacksConfirm": "Delete %1$s modpacks? This cannot be undone.",
   "ModpacksDeleted": "%1$s modpacks deleted.",
-  "ModpackDeleteFailed": "Could not delete the modpacks."
+  "ModpackDeleteFailed": "Could not delete the modpacks.",
+  "ModpackExport": "Export",
+  "ModpackImport": "Import .blpack",
+  "ModpackExported": "Modpack \"%1$s\" exported.",
+  "ModpackImported": "Modpack \"%1$s\" imported.",
+  "ModpackDownload": "Download and turn on: %1$s",
+  "ModpackDownloadFailed": "Modpack applied, but could not download: %1$s",
+  "ModpackInstall": "Install from file and turn on: %1$s",
+  "ModpackUpdate": "Update from file and turn on: %1$s",
+  "ModpackExportMissing": "Not exported: %1$s is not installed and has no embedded file in this modpack."
 }
