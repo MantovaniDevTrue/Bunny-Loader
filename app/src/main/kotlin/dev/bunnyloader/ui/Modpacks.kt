@@ -1,6 +1,29 @@
 package dev.bunnyloader.ui
 
 import android.content.Context
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -347,3 +370,106 @@ fun previewModpack(
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+
+@Composable
+fun ModpacksDialog(shell: Shell, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var previewOf by remember { mutableStateOf<Modpack?>(null) }
+    var aviso by remember { mutableStateOf<String?>(null) }
+    var avisoErro by remember { mutableStateOf(false) }
+    val preview = previewOf?.let { previewModpack(it, shell.packages, shell.enabled, shell.remote) }
+    remember { shell.refreshRemote(); true }
+    PixelDialog(tr("Modpacks"), { if (!shell.modpackBusy) onDismiss() }) {
+        Column(
+            Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            aviso?.let { PixelText(it, size = Ts.Small, color = if (avisoErro) Bl.Bad else Bl.DragBorder) }
+            if (previewOf == null) {
+                PixelText(tr("ModpackSaveHint"), size = Ts.Small, color = Bl.TextDim)
+                Box(Modifier.fillMaxWidth().pixelPanel(fill = Bl.Select, raised = false)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    if (name.isEmpty()) {
+                        PixelText(tr("ModpackName"), size = Ts.Body, color = Bl.TextMuted)
+                    }
+                    BasicTextField(
+                        value = name, onValueChange = { name = it }, singleLine = true,
+                        textStyle = TextStyle(fontFamily = PixelFont, fontSize = Ts.Body.sp, color = Bl.Text),
+                        cursorBrush = SolidColor(Bl.PressedText), modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                PixelButton(tr("ModpackSave"), {
+                    if (name.isNotBlank()) {
+                        shell.saveModpack(name.trim())
+                        aviso = tr("ModpackSaved", name.trim()); avisoErro = false
+                        name = ""
+                    }
+                }, Modifier.fillMaxWidth(),
+                    fill = if (name.isBlank()) Bl.Panel else Bl.TitleFill,
+                    textColor = if (name.isBlank()) Bl.TextMuted else androidx.compose.ui.graphics.Color.White,
+                    fontSize = Ts.Body)
+                if (shell.modpacks.isEmpty()) {
+                    Box(Modifier.fillMaxWidth().pixelPanel(fill = Bl.Panel, raised = false)
+                        .padding(12.dp)) {
+                        PixelText(tr("ModpackEmpty"), size = Ts.Small, color = Bl.TextFaint)
+                    }
+                }
+                for (pack in shell.modpacks) {
+                    Column(
+                        Modifier.fillMaxWidth().pixelPanel(fill = Bl.Panel, raised = false)
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            PixelIcon(dev.bunnyloader.R.drawable.ic_folder, 20.dp,
+                                Modifier.padding(end = 8.dp))
+                            PixelText("${pack.name} (${pack.items.size})", size = Ts.Body)
+                        }
+                        PixelButton(tr("ModpackApply"), { previewOf = pack },
+                            Modifier.fillMaxWidth(), fontSize = Ts.Body)
+                    }
+                }
+                shell.previousModpack?.let { previous ->
+                    PixelButton(tr("ModpackUndo", previous.items.size), {
+                        shell.undoModpack(); aviso = tr("ModpackUndone"); avisoErro = false
+                    }, Modifier.fillMaxWidth(), fontSize = Ts.Body)
+                }
+            } else if (preview != null) {
+                PixelText(tr("ModpackPreview", previewOf!!.name), size = Ts.Body, color = Bl.PressedText)
+                for (name in preview.turnOn) {
+                    PixelText(tr("ModpackTurnOn", name), size = Ts.Small, color = Bl.DragBorder)
+                }
+                for (name in preview.turnOff) {
+                    PixelText(tr("ModpackTurnOff", name), size = Ts.Small, color = Color(0xFFFF7A72))
+                }
+                for (warning in preview.warnings) {
+                    PixelText(warning.text, size = Ts.Small, color = when (warning.kind) {
+                        ModpackWarningKind.MISSING -> Bl.Bad
+                        ModpackWarningKind.OLDER -> Bl.PressedText
+                    })
+                }
+                shell.modpackStatus?.let {
+                    PixelText(it, size = Ts.Small, color = Bl.PressedText)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PixelButton(tr("Cancel"), { if (!shell.modpackBusy) previewOf = null },
+                        Modifier.weight(1f), fontSize = Ts.Body)
+                    PixelButton(tr("ModpackConfirm"), {
+                        if (!shell.modpackBusy) {
+                            val pack = previewOf!!
+                            shell.applyModpack(pack) { failures ->
+                                avisoErro = failures.isNotEmpty()
+                                aviso = if (failures.isEmpty()) tr("ModpackApplied", pack.name)
+                                    else tr("ModpackFailedItems", failures.joinToString(", "))
+                                previewOf = null
+                            }
+                        }
+                    }, Modifier.weight(1f),
+                        fill = if (shell.modpackBusy) Bl.Panel else Bl.TitleFill,
+                        fontSize = Ts.Body)
+                }
+            }
+        }
+    }
+}

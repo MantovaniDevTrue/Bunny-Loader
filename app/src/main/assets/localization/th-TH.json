@@ -482,5 +482,19 @@
   "ModpackDllOnly": "DLL อย่างเดียว ไม่มีซอร์ส: %1$s อาจโหลดไม่ได้บน bench นี้",
   "ModpackDownloading": "Downloading %1$s… %2$s%%",
   "ModpackInstalling": "กำลังติดตั้ง %1$s…",
-  "ModpackFailedItems": "ใช้ modpack แล้ว แต่ติดตั้ง/ดาวน์โหลดไม่ได้: %1$s"
+  "ModpackFailedItems": "ใช้ modpack แล้ว แต่ติดตั้ง/ดาวน์โหลดไม่ได้: %1$s",
+  "Modpacks": "Modpacks",
+  "ModpackSaveHint": "Save the currently enabled mods and resource packs as a set.",
+  "ModpackName": "Modpack name",
+  "ModpackSave": "Save current set",
+  "ModpackSaved": "Modpack \"%1$s\" saved.",
+  "ModpackEmpty": "No modpack saved yet.",
+  "ModpackApply": "Apply",
+  "ModpackUndo": "Back to previous set (%1$s)",
+  "ModpackUndone": "Previous set restored.",
+  "ModpackPreview": "Apply \"%1$s\"?",
+  "ModpackTurnOn": "Turn on: %1$s",
+  "ModpackTurnOff": "Turn off: %1$s",
+  "ModpackConfirm": "Apply",
+  "ModpackApplied": "Modpack \"%1$s\" applied."
 }

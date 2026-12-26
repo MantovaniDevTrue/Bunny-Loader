@@ -482,5 +482,19 @@
   "ModpackDllOnly": "只有 DLL，没有源码：%1$s 在此 bench 上可能无法加载",
   "ModpackDownloading": "Downloading %1$s… %2$s%%",
   "ModpackInstalling": "正在安装 %1$s…",
-  "ModpackFailedItems": "Modpack 已应用，但无法安装/下载：%1$s"
+  "ModpackFailedItems": "Modpack 已应用，但无法安装/下载：%1$s",
+  "Modpacks": "Modpacks",
+  "ModpackSaveHint": "Save the currently enabled mods and resource packs as a set.",
+  "ModpackName": "Modpack name",
+  "ModpackSave": "Save current set",
+  "ModpackSaved": "Modpack \"%1$s\" saved.",
+  "ModpackEmpty": "No modpack saved yet.",
+  "ModpackApply": "Apply",
+  "ModpackUndo": "Back to previous set (%1$s)",
+  "ModpackUndone": "Previous set restored.",
+  "ModpackPreview": "Apply \"%1$s\"?",
+  "ModpackTurnOn": "Turn on: %1$s",
+  "ModpackTurnOff": "Turn off: %1$s",
+  "ModpackConfirm": "Apply",
+  "ModpackApplied": "Modpack \"%1$s\" applied."
 }
