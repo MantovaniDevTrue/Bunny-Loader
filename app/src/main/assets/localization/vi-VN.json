@@ -479,7 +479,7 @@
   "ModpackLegacy": "%1$s uses the legacy format and cannot be turned on",
   "ModpackCatalogOlder": "%1$s in the catalog is version %2$s, the modpack asks for %3$s or newer",
   "ModpackEmbeddedBad": "Gói nhúng không hợp lệ: %1$s (bỏ qua, phần còn lại vẫn áp dụng)",
-  "ModpackDllOnly": "Chỉ DLL, không có mã nguồn: %1$s có thể không tải được trên bench này",
+  "ModpackDllOnly": "Chỉ DLL, không có mã nguồn: %1$s có thể không tải được trong trình tải này",
   "ModpackDownloading": "Downloading %1$s… %2$s%%",
   "ModpackInstalling": "Đang cài %1$s…",
   "ModpackFailedItems": "Đã áp dụng modpack, nhưng không cài/tải được: %1$s",
@@ -496,5 +496,10 @@
   "ModpackTurnOn": "Turn on: %1$s",
   "ModpackTurnOff": "Turn off: %1$s",
   "ModpackConfirm": "Apply",
-  "ModpackApplied": "Modpack \"%1$s\" applied."
+  "ModpackApplied": "Modpack \"%1$s\" applied.",
+  "ModpackSelectedCount": "Đã chọn %1$s",
+  "SelectModpacks": "Chọn modpack",
+  "DeleteModpacksConfirm": "Xóa %1$s modpack? Không thể hoàn tác.",
+  "ModpacksDeleted": "Đã xóa %1$s modpack.",
+  "ModpackDeleteFailed": "Không xóa được modpack."
 }

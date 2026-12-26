@@ -479,7 +479,7 @@
   "ModpackLegacy": "%1$s uses the legacy format and cannot be turned on",
   "ModpackCatalogOlder": "%1$s in the catalog is version %2$s, the modpack asks for %3$s or newer",
   "ModpackEmbeddedBad": "แพ็กเกจที่ฝังไม่ถูกต้อง: %1$s (ข้าม ส่วนที่เหลือใช้ได้)",
-  "ModpackDllOnly": "DLL อย่างเดียว ไม่มีซอร์ส: %1$s อาจโหลดไม่ได้บน bench นี้",
+  "ModpackDllOnly": "DLL อย่างเดียว ไม่มีซอร์ส: %1$s อาจโหลดไม่ได้ในตัวโหลดนี้",
   "ModpackDownloading": "Downloading %1$s… %2$s%%",
   "ModpackInstalling": "กำลังติดตั้ง %1$s…",
   "ModpackFailedItems": "ใช้ modpack แล้ว แต่ติดตั้ง/ดาวน์โหลดไม่ได้: %1$s",
@@ -496,5 +496,10 @@
   "ModpackTurnOn": "Turn on: %1$s",
   "ModpackTurnOff": "Turn off: %1$s",
   "ModpackConfirm": "Apply",
-  "ModpackApplied": "Modpack \"%1$s\" applied."
+  "ModpackApplied": "Modpack \"%1$s\" applied.",
+  "ModpackSelectedCount": "เลือกแล้ว %1$s",
+  "SelectModpacks": "เลือกมอดแพ็ก",
+  "DeleteModpacksConfirm": "ลบมอดแพ็ก %1$s รายการ? ย้อนกลับไม่ได้",
+  "ModpacksDeleted": "ลบมอดแพ็กแล้ว %1$s รายการ",
+  "ModpackDeleteFailed": "ลบมอดแพ็กไม่สำเร็จ"
 }

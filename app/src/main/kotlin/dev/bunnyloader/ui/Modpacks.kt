@@ -3,6 +3,8 @@ package dev.bunnyloader.ui
 import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,9 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -371,13 +371,15 @@ fun previewModpack(
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-
 @Composable
 fun ModpacksDialog(shell: Shell, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf("") }
     var previewOf by remember { mutableStateOf<Modpack?>(null) }
     var aviso by remember { mutableStateOf<String?>(null) }
     var avisoErro by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(emptySet<String>()) }
+    var confirmDelete by remember { mutableStateOf(false) }
     val preview = previewOf?.let { previewModpack(it, shell.packages, shell.enabled, shell.remote) }
     remember { shell.refreshRemote(); true }
     PixelDialog(tr("Modpacks"), { if (!shell.modpackBusy) onDismiss() }) {
@@ -415,19 +417,71 @@ fun ModpacksDialog(shell: Shell, onDismiss: () -> Unit) {
                         PixelText(tr("ModpackEmpty"), size = Ts.Small, color = Bl.TextFaint)
                     }
                 }
+                if (!selecting && shell.modpacks.isNotEmpty()) {
+                    PixelButton(tr("SelectModpacks"), { selecting = true },
+                        Modifier.fillMaxWidth(), fontSize = Ts.Body)
+                }
+                if (selecting) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        PixelText(tr("ModpackSelectedCount", selected.size), size = Ts.Body,
+                            color = Bl.TextFaint, modifier = Modifier.weight(1f))
+                        PixelButton(tr("Cancel"), { selecting = false; selected = emptySet() },
+                            fontSize = Ts.Body)
+                        if (selected.isNotEmpty()) {
+                            PixelButton(tr("Remove"), { confirmDelete = true }, fontSize = Ts.Body)
+                        }
+                    }
+                }
                 for (pack in shell.modpacks) {
+                    val checked = pack.name in selected
                     Column(
-                        Modifier.fillMaxWidth().pixelPanel(fill = Bl.Panel, raised = false)
+                        Modifier.fillMaxWidth()
+                            .then(if (selecting && checked) Modifier.tremble(pack.name) else Modifier)
+                            .pixelPanel(fill = if (selecting && checked) Bl.Select else Bl.Panel, raised = false)
+                            .combinedClickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    if (selecting) selected =
+                                        if (checked) selected - pack.name else selected + pack.name
+                                },
+                                onLongClick = {
+                                    if (!selecting) { selecting = true; selected = setOf(pack.name) }
+                                },
+                            )
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            PixelIcon(dev.bunnyloader.R.drawable.ic_folder, 20.dp,
+                            if (selecting) SelectCheckbox(checked)
+                            else PixelIcon(dev.bunnyloader.R.drawable.ic_folder, 20.dp,
                                 Modifier.padding(end = 8.dp))
-                            PixelText("${pack.name} (${pack.items.size})", size = Ts.Body)
+                            PixelText("${pack.name} (${pack.items.size})", size = Ts.Body,
+                                modifier = Modifier.weight(1f))
                         }
-                        PixelButton(tr("ModpackApply"), { previewOf = pack },
-                            Modifier.fillMaxWidth(), fontSize = Ts.Body)
+                        if (!selecting) {
+                            PixelButton(tr("ModpackApply"), { previewOf = pack },
+                                Modifier.fillMaxWidth(), fontSize = Ts.Body)
+                        }
+                    }
+                }
+                if (confirmDelete) {
+                    PixelDialog(tr("Remove"), onDismiss = { confirmDelete = false }) {
+                        PixelText(tr("DeleteModpacksConfirm", selected.size),
+                            size = Ts.Body, color = Bl.TextDim)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PixelButton(tr("Cancel"), { confirmDelete = false },
+                                Modifier.weight(1f), fontSize = Ts.Body)
+                            PixelButton(tr("Remove"), {
+                                val removed = shell.deleteModpacks(selected)
+                                avisoErro = removed < 0
+                                aviso = if (removed >= 0) tr("ModpacksDeleted", removed)
+                                    else tr("ModpackDeleteFailed")
+                                selected = emptySet(); selecting = false
+                                confirmDelete = false
+                            }, Modifier.weight(1f), fill = Bl.TitleFill, fontSize = Ts.Body)
+                        }
                     }
                 }
                 shell.previousModpack?.let { previous ->
@@ -441,7 +495,7 @@ fun ModpacksDialog(shell: Shell, onDismiss: () -> Unit) {
                     PixelText(tr("ModpackTurnOn", name), size = Ts.Small, color = Bl.DragBorder)
                 }
                 for (name in preview.turnOff) {
-                    PixelText(tr("ModpackTurnOff", name), size = Ts.Small, color = Color(0xFFFF7A72))
+                    PixelText(tr("ModpackTurnOff", name), size = Ts.Small, color = Bl.TurnOffText)
                 }
                 for (warning in preview.warnings) {
                     PixelText(warning.text, size = Ts.Small, color = when (warning.kind) {
@@ -473,3 +527,4 @@ fun ModpacksDialog(shell: Shell, onDismiss: () -> Unit) {
         }
     }
 }
+

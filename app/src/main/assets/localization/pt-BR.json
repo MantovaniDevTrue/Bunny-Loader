@@ -479,7 +479,7 @@
   "ModpackLegacy": "%1$s usa o formato antigo e não pode ser ligado",
   "ModpackCatalogOlder": "%1$s no catálogo está na versão %2$s, o modpack pede %3$s ou mais nova",
   "ModpackEmbeddedBad": "Embutido inválido: %1$s (não instala, o resto aplica)",
-  "ModpackDllOnly": "Só DLL, sem fonte: %1$s pode não carregar nesta bench",
+  "ModpackDllOnly": "Só DLL, sem fonte: %1$s pode não carregar neste loader",
   "ModpackDownloading": "Baixando %1$s… %2$s%%",
   "ModpackInstalling": "Instalando %1$s…",
   "ModpackFailedItems": "Modpack aplicado, mas não deu para instalar/baixar: %1$s",
@@ -496,5 +496,10 @@
   "ModpackTurnOn": "Ligar: %1$s",
   "ModpackTurnOff": "Desligar: %1$s",
   "ModpackConfirm": "Aplicar",
-  "ModpackApplied": "Modpack \"%1$s\" aplicado."
+  "ModpackApplied": "Modpack \"%1$s\" aplicado.",
+  "ModpackSelectedCount": "%1$s selecionados",
+  "SelectModpacks": "Selecionar modpacks",
+  "DeleteModpacksConfirm": "Excluir %1$s modpacks? Não dá para desfazer.",
+  "ModpacksDeleted": "%1$s modpacks excluídos.",
+  "ModpackDeleteFailed": "Não deu para excluir os modpacks."
 }
