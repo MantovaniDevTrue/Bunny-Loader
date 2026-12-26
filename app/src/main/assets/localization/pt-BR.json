@@ -473,5 +473,11 @@
   "ModpackInvalid": "Arquivo .blpack inválido, nada foi importado.",
   "ModpackUnknownFormat": "Versão de formato .blpack desconhecida, nada foi importado.",
   "ModpackBadItem": "Item malformado no .blpack, nada foi importado.",
-  "ModpackTooLarge": "Arquivo .blpack grande demais, nada foi importado."
+  "ModpackTooLarge": "Arquivo .blpack grande demais, nada foi importado.",
+  "ModpackMissing": "Faltando: %1$s (não instalado, o resto aplica)",
+  "ModpackOlder": "%1$s está na versão %2$s, o modpack pede %3$s ou mais nova",
+  "ModpackLegacy": "%1$s usa o formato antigo e não pode ser ligado",
+  "ModpackCatalogOlder": "%1$s no catálogo está na versão %2$s, o modpack pede %3$s ou mais nova",
+  "ModpackEmbeddedBad": "Embutido inválido: %1$s (não instala, o resto aplica)",
+  "ModpackDllOnly": "Só DLL, sem fonte: %1$s pode não carregar nesta bench"
 }

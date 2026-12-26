@@ -854,6 +854,49 @@ class Shell(context: Context) {
         publishOrder(ModOrder.enabledFirst(changed, enabled))
     }
 
+    private val modpackStore = ModpackStore(context)
+    var modpacks by mutableStateOf(modpackStore.list())
+        private set
+    var previousModpack by mutableStateOf(modpackStore.previous())
+        private set
+
+    fun saveModpack(name: String) {
+        modpackStore.save(snapshotModpack(name, packages, enabled))
+        modpacks = modpackStore.list()
+    }
+
+    var modpackBusy by mutableStateOf(false)
+        private set
+    var modpackStatus by mutableStateOf<String?>(null)
+        private set
+
+    private fun applyModpackNow(pack: Modpack) {
+        previousModpack = snapshotModpack("", packages, enabled)
+        modpackStore.savePrevious(previousModpack)
+        val installed = packages.map { it.uid }.toSet()
+        for (uid in enabled - pack.uids) setEnabled(uid, false)
+        for (uid in pack.uids intersect installed) setEnabled(uid, true)
+    }
+
+    /** Exclui modpacks salvos; devolve quantos saíram, ou -1 se não gravou. */
+    fun deleteModpacks(names: Set<String>): Int {
+        val removed = modpackStore.delete(names)
+        if (removed > 0) {
+            modpacks = modpackStore.list()
+            previousModpack = modpackStore.previous()
+        }
+        return removed
+    }
+
+    fun undoModpack() {
+        val previous = previousModpack ?: return
+        previousModpack = null
+        modpackStore.savePrevious(null)
+        val installed = packages.map { it.uid }.toSet()
+        for (uid in enabled - previous.uids) setEnabled(uid, false)
+        for (uid in previous.uids intersect installed) setEnabled(uid, true)
+    }
+
     fun moveMod(uid: String, direction: Int) {
         publishOrder(ModOrder.move(packages.map { it.uid }, uid, direction, enabled))
     }

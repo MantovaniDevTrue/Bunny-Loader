@@ -473,5 +473,11 @@
   "ModpackInvalid": "Invalid .blpack file, nothing was imported.",
   "ModpackUnknownFormat": "Unknown .blpack format version, nothing was imported.",
   "ModpackBadItem": "Malformed item in the .blpack, nothing was imported.",
-  "ModpackTooLarge": "The .blpack file is too large, nothing was imported."
+  "ModpackTooLarge": "The .blpack file is too large, nothing was imported.",
+  "ModpackMissing": "Missing: %1$s (not installed, the rest still applies)",
+  "ModpackOlder": "%1$s is version %2$s, the modpack asks for %3$s or newer",
+  "ModpackLegacy": "%1$s uses the legacy format and cannot be turned on",
+  "ModpackCatalogOlder": "%1$s in the catalog is version %2$s, the modpack asks for %3$s or newer",
+  "ModpackEmbeddedBad": "แพ็กเกจที่ฝังไม่ถูกต้อง: %1$s (ข้าม ส่วนที่เหลือใช้ได้)",
+  "ModpackDllOnly": "DLL อย่างเดียว ไม่มีซอร์ส: %1$s อาจโหลดไม่ได้บน bench นี้"
 }
