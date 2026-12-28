@@ -24,6 +24,7 @@ namespace {
 constexpr const char* kSuffix = ".npcs.bl";
 constexpr const char* kHeader = "bunny-npcs 1";
 constexpr int kTravellingMerchant = 368;
+constexpr int kOldMan = 37;
 
 struct SavedNpc {
     std::string key;
@@ -52,6 +53,9 @@ struct Refs {
     FieldInfo* shimmered = nullptr;
     FieldInfo* savesAndLoads = nullptr;
     FieldInfo* townManager = nullptr;
+    FieldInfo* canSpawn = nullptr;
+    FieldInfo* prioritized = nullptr;
+    FieldInfo* isTownPet = nullptr;
     int32_t active = -1, type = -1, townNPC = -1, position = -1, homeless = -1;
     int32_t homeX = -1, homeY = -1, variation = -1, givenName = -1;
     const MethodInfo* setDefaults = nullptr;
@@ -81,6 +85,9 @@ bool resolve() {
     r.shimmered = findField(npc, "ShimmeredTownNPCs");
     r.savesAndLoads = findField(sets, "SavesAndLoads");
     r.townManager = findField(worldGen, "TownManager");
+    r.canSpawn = findField(main, "townNPCCanSpawn");
+    r.prioritized = findField(worldGen, "prioritizedTownNPCType");
+    r.isTownPet = findField(sets, "IsTownPet");
     r.active = fieldOffset(npc, "active");
     r.type = fieldOffset(npc, "type");
     r.townNPC = fieldOffset(npc, "townNPC");
@@ -284,6 +291,71 @@ R callStream(Il2CppObject* stream, const char* name, A... args) {
     return reinterpret_cast<R (*)(Il2CppObject*, A..., const MethodInfo*)>(il2cpp::methodPointer(m))(stream, args..., m);
 }
 
+bool uniqueTownType(int type, Il2CppArray* pets) {
+    if (type <= 0 || type == kTravellingMerchant || type == kOldMan) return false;
+    if (pets && static_cast<uintptr_t>(type) < pets->length &&
+        static_cast<uint8_t*>(arrayData(pets))[type]) return false;
+    return true;
+}
+
+int townScore(const Refs& r, Il2CppObject* n, int index, bool roomMatch) {
+    int score = roomMatch ? 100 : 0;
+    if (!at<uint8_t>(n, r.homeless)) score += 50;
+    Il2CppString* name = at<Il2CppString*>(n, r.givenName);
+    if (name && name->length > 0) score += 10;
+    return score * 1000 - index;
+}
+
+void dedupeTownNpcs(const char* when) {
+    const Refs& r = g_refs;
+    if (!r.isTownPet) return;
+    Il2CppArray* npcs = readStatic<Il2CppArray*>(r.npcs);
+    Il2CppArray* pets = readStatic<Il2CppArray*>(r.isTownPet);
+    if (!npcs || !pets) return;
+    struct Candidate { Il2CppObject* npc; int index; int score; };
+    std::map<int, std::vector<Candidate>> byType;
+    for (uintptr_t i = 0; i < npcs->length; ++i) {
+        Il2CppObject* n = static_cast<Il2CppObject**>(arrayData(npcs))[i];
+        if (!n || !at<uint8_t>(n, r.active) || !at<uint8_t>(n, r.townNPC)) continue;
+        const int type = at<int32_t>(n, r.type);
+        if (uniqueTownType(type, pets)) byType[type].push_back({n, static_cast<int>(i), 0});
+    }
+    Il2CppObject* rooms = r.townManager ? readStatic<Il2CppObject*>(r.townManager) : nullptr;
+    for (auto& [type, group] : byType) {
+        if (group.size() < 2) continue;
+        Point room{};
+        bool hasRoom = false;
+        if (rooms && r.hasRoom) {
+            auto fn = reinterpret_cast<bool (*)(Il2CppObject*, int32_t, Point*, const MethodInfo*)>(
+                *reinterpret_cast<void* const*>(r.hasRoom));
+            hasRoom = fn(rooms, type, &room, r.hasRoom);
+        }
+        Candidate* keep = nullptr;
+        for (Candidate& c : group) {
+            const bool match = hasRoom && !at<uint8_t>(c.npc, r.homeless) &&
+                               at<int32_t>(c.npc, r.homeX) == room.x && at<int32_t>(c.npc, r.homeY) == room.y;
+            c.score = townScore(r, c.npc, c.index, match);
+            if (!keep || c.score > keep->score) keep = &c;
+        }
+        for (Candidate& c : group) {
+            if (&c == keep) continue;
+            Il2CppString* keepName = at<Il2CppString*>(keep->npc, r.givenName);
+            Il2CppString* extraName = at<Il2CppString*>(c.npc, r.givenName);
+            if ((!keepName || keepName->length == 0) && extraName && extraName->length > 0)
+                at<Il2CppString*>(keep->npc, r.givenName) = extraName;
+            if (at<uint8_t>(keep->npc, r.homeless) && !at<uint8_t>(c.npc, r.homeless)) {
+                at<uint8_t>(keep->npc, r.homeless) = 0;
+                at<int32_t>(keep->npc, r.homeX) = at<int32_t>(c.npc, r.homeX);
+                at<int32_t>(keep->npc, r.homeY) = at<int32_t>(c.npc, r.homeY);
+            }
+            at<uint8_t>(c.npc, r.active) = 0;
+            const std::string key = keyOf(type);
+            BL_WARN("town NPC dedupe (%s): type %d%s%s kept slot %d, removed duplicate slot %d",
+                    when, type, key.empty() ? "" : " ", key.c_str(), keep->index, c.index);
+        }
+    }
+}
+
 std::vector<std::string> g_pending;
 
 using SaveNpcsFn = int32_t (*)(Il2CppObject*, const MethodInfo*);
@@ -291,6 +363,7 @@ SaveNpcsFn g_origSaveNpcs = nullptr;
 
 // save thread: never hide a live mod NPC, w/o townNPC the game despawns it if far
 int32_t hkSaveNpcs(Il2CppObject* writer, const MethodInfo* m) {
+    dedupeTownNpcs("save");
     const Refs& r = g_refs;
     std::vector<std::string> lines;
     Il2CppArray* npcs = readStatic<Il2CppArray*>(r.npcs);
@@ -406,8 +479,22 @@ Il2CppObject* freeNpc() {
     return nullptr;
 }
 
+Il2CppObject* activeOfType(int type) {
+    const Refs& r = g_refs;
+    Il2CppArray* npcs = readStatic<Il2CppArray*>(r.npcs);
+    for (uintptr_t i = 0; npcs && i < npcs->length; ++i) {
+        Il2CppObject* n = static_cast<Il2CppObject**>(arrayData(npcs))[i];
+        if (n && at<uint8_t>(n, r.active) && at<int32_t>(n, r.type) == type) return n;
+    }
+    return nullptr;
+}
+
 Il2CppObject* restoreNpc(const SavedNpc& s, int type) {
     const Refs& r = g_refs;
+    if (Il2CppObject* existing = activeOfType(type)) {
+        BL_WARN("mod NPC save: %s already active in the world; companion copy skipped", s.key.c_str());
+        return existing;
+    }
     auto& a = il2cpp::api();
     Il2CppObject* n = freeNpc();
     if (!n) {
@@ -503,6 +590,7 @@ void hkLoadNpcs(Il2CppObject* reader, const MethodInfo* m) {
             kept.push_back(line);
         }
     }
+    dedupeTownNpcs("load");
     std::lock_guard<std::mutex> l(g_mx);
     g_kept[path] = kept;
     if (restored > 0) BL_INFO("mod town NPCs: %d restored from the companion file", restored);
@@ -513,6 +601,7 @@ RoomsLoadFn g_origRoomsLoad = nullptr;
 
 void hkRoomsLoad(Il2CppObject* self, Il2CppObject* reader, const MethodInfo* m) {
     g_origRoomsLoad(self, reader, m);
+    dedupeTownNpcs("rooms-load");
     const Refs& r = g_refs;
     const std::string path = activeWorldPath();
     if (path.empty()) return;
@@ -532,6 +621,7 @@ void hkRoomsLoad(Il2CppObject* self, Il2CppObject* reader, const MethodInfo* m) 
         setRoom(self, type, std::atoi(c[2].c_str()), std::atoi(c[3].c_str()), r.setRoom);
     }
     it->second = still;
+    dedupeTownNpcs("rooms-load");
 }
 
 }
@@ -542,6 +632,34 @@ void setManagedNpcData(ManagedNpcNeeds needs, ManagedNpcSave save, ManagedNpcLoa
     g_load = load;
 }
 
+using SpawnTownFn = void (*)(const MethodInfo*);
+SpawnTownFn g_origSpawnTown = nullptr;
+
+void hkSpawnTown(const MethodInfo* m) {
+    g_origSpawnTown(m);
+    dedupeTownNpcs("spawn-check");
+    const Refs& r = g_refs;
+    Il2CppArray* npcs = readStatic<Il2CppArray*>(r.npcs);
+    Il2CppArray* can = r.canSpawn ? readStatic<Il2CppArray*>(r.canSpawn) : nullptr;
+    int32_t prioritized = 0;
+    if (r.prioritized) il2cpp::api().field_static_get_value(r.prioritized, &prioritized);
+    for (uintptr_t i = 0; npcs && i < npcs->length; ++i) {
+        Il2CppObject* n = static_cast<Il2CppObject**>(arrayData(npcs))[i];
+        if (!n || !at<uint8_t>(n, r.active) || !at<uint8_t>(n, r.townNPC)) continue;
+        const int type = at<int32_t>(n, r.type);
+        if (can && type >= 0 && static_cast<uintptr_t>(type) < can->length &&
+            static_cast<uint8_t*>(arrayData(can))[type]) {
+            static_cast<uint8_t*>(arrayData(can))[type] = 0;
+            BL_WARN("town NPC spawn: type %d already active; canSpawn cleared", type);
+        }
+        if (type == prioritized && prioritized != 0) {
+            prioritized = 0;
+            if (r.prioritized) il2cpp::api().field_static_set_value(r.prioritized, &prioritized);
+            BL_WARN("town NPC spawn: prioritized type %d already active; priority cleared", type);
+        }
+    }
+}
+
 void installModNpcSave() {
     Il2CppClass* worldFile = il2cpp::findClass({"Terraria.IO", "WorldFile", {}});
     Il2CppClass* rooms = il2cpp::findClass({"Terraria.GameContent", "TownRoomManager", {}});
@@ -550,10 +668,13 @@ void installModNpcSave() {
     const MethodInfo* load = worldFile ? a.class_get_method_from_name(worldFile, "LoadNPCs", 1) : nullptr;
     const MethodInfo* roomsSave = rooms ? a.class_get_method_from_name(rooms, "Save", 1) : nullptr;
     const MethodInfo* roomsLoad = rooms ? a.class_get_method_from_name(rooms, "Load", 1) : nullptr;
+    Il2CppClass* mainCls = il2cpp::findClass({"Terraria", "Main", {}});
+    const MethodInfo* spawnTown = mainCls ? a.class_get_method_from_name(mainCls, "UpdateTime_SpawnTownNPCs", 0) : nullptr;
     if (!resolve() || !save || !load || !roomsSave || !roomsLoad ||
         !hook::install(save, hkSaveNpcs, &g_origSaveNpcs) || !hook::install(load, hkLoadNpcs, &g_origLoadNpcs) ||
         !hook::install(roomsSave, hkRoomsSave, &g_origRoomsSave) ||
-        !hook::install(roomsLoad, hkRoomsLoad, &g_origRoomsLoad)) {
+        !hook::install(roomsLoad, hkRoomsLoad, &g_origRoomsLoad) ||
+        !spawnTown || !hook::install(spawnTown, hkSpawnTown, &g_origSpawnTown)) {
         BL_ERROR("mod town NPCs: no world save hook; a mod town NPC would go into the .wld by number");
         return;
     }
